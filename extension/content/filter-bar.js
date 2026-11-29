@@ -25,33 +25,33 @@ const PHASE_LABELS = {
 };
 
 const FILTER_FIELDS = [
-  { id: "event_severity", group: "event", en: "Severity", ru: "Уровень опасности", valueStyle: "bare", defaultOp: "==", ops: ["==", "!=", "in"], options: ["high", "medium", "low", "none"], optionLabels: SEVERITY_LABELS },
-  { id: "rule_id", group: "event", en: "Rule", ru: "Правило", valueStyle: "token", defaultOp: "==", ops: ["==", "!=", "contains", "in"] },
-  { id: "rule_phase", group: "event", en: "Phase", ru: "Фаза", valueStyle: "bare", defaultOp: "==", ops: ["==", "!=", "in"], options: Object.keys(PHASE_LABELS), optionLabels: PHASE_LABELS },
-  { id: "matched_names", group: "event", en: "Matched name", ru: "Имя совпадения", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains"] },
-  { id: "matched_values", group: "event", en: "Matched value", ru: "Значение совпадения", valueStyle: "quote", defaultOp: "~=", ops: ["==", "~="], hint: true },
-  { id: "transaction_id", group: "event", en: "Transaction", ru: "Транзакция", valueStyle: "token", defaultOp: "==", ops: ["==", "!="] },
-  { id: "request_method", group: "request", en: "Method", ru: "Метод", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "in"], options: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
-  { id: "request_uri", group: "request", en: "URI", ru: "URI", valueStyle: "quote", defaultOp: "contains", ops: ["==", "!=", "contains", "~=", "in"] },
-  { id: "request_path", group: "request", en: "Path", ru: "Путь", valueStyle: "quote", defaultOp: "contains", ops: ["==", "!=", "contains", "~="] },
-  { id: "request_size", group: "request", en: "Request size", ru: "Размер запроса", valueStyle: "number", defaultOp: ">=", ops: ["==", "!=", ">", "<", ">=", "<=", "between"] },
-  { id: "request_get", group: "request", en: "GET parameter", ru: "GET-параметр", kind: "map", valueStyle: "quote", defaultOp: "==", ops: ["==", "contains"] },
-  { id: "request_post", group: "request", en: "POST parameter", ru: "POST-параметр", kind: "map", valueStyle: "quote", defaultOp: "==", ops: ["==", "contains"] },
-  { id: "request_headers", group: "request", en: "Request header", ru: "Заголовок запроса", kind: "map", valueStyle: "quote", defaultOp: "contains", ops: ["==", "contains"] },
-  { id: "request_cookies", group: "request", en: "Cookie", ru: "Куки", kind: "map", valueStyle: "quote", defaultOp: "==", ops: ["==", "contains"] },
-  { id: "raw_request", group: "request", en: "Raw request", ru: "Сырой запрос", kind: "raw", valueStyle: "quote", defaultOp: "contains", ops: ["contains", "~="] },
-  { id: "response_status_code", group: "response", en: "Status code", ru: "Код ответа", valueStyle: "number", defaultOp: "==", ops: ["==", "!=", ">", "<", ">=", "<=", "between", "in"] },
-  { id: "response_size", group: "response", en: "Response size", ru: "Размер ответа", valueStyle: "number", defaultOp: ">=", ops: ["==", "!=", ">", "<", ">=", "<=", "between"] },
-  { id: "response_headers", group: "response", en: "Response header", ru: "Заголовок ответа", kind: "map", valueStyle: "quote", defaultOp: "==", ops: ["==", "contains"] },
-  { id: "raw_response", group: "response", en: "Raw response", ru: "Сырой ответ", kind: "raw", valueStyle: "quote", defaultOp: "contains", ops: ["contains", "~="] },
-  { id: "client_ip", group: "client", en: "IP address", ru: "IP-адрес", valueStyle: "ip", defaultOp: "==", ops: ["==", "in"] },
-  { id: "client_country", group: "client", en: "Country", ru: "Страна", valueStyle: "token", defaultOp: "==", ops: ["==", "!=", "in"] },
-  { id: "client_username", group: "client", en: "Username", ru: "Логин", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "exists"] },
-  { id: "client_browser_name", group: "client", en: "Browser", ru: "Браузер", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "in"] },
-  { id: "client_browser_version", group: "client", en: "Browser version", ru: "Версия браузера", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "~="] },
-  { id: "client_os_name", group: "client", en: "Operating system", ru: "ОС", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains"] },
-  { id: "app_name", group: "app", en: "Web application", ru: "Веб-приложение", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "in"] },
-  { id: "app_id", group: "app", en: "Application id", ru: "Идентификатор приложения", valueStyle: "token", defaultOp: "==", ops: ["==", "!="] },
+  { id: "event_severity", group: "event", en: "Severity", ru: "Уровень опасности", variable: "event_severity", valueStyle: "bare", defaultOp: "==", ops: ["==", "!=", "in"], options: ["high", "medium", "low", "none"], optionLabels: SEVERITY_LABELS },
+  { id: "rule_id", group: "event", en: "Rule", ru: "Правило", variable: "rule_id", valueStyle: "token", defaultOp: "==", ops: ["==", "!=", "contains", "in"] },
+  { id: "rule_phase", group: "event", en: "Phase", ru: "Фаза", variable: "rule_phase", valueStyle: "bare", defaultOp: "==", ops: ["==", "!=", "in"], options: Object.keys(PHASE_LABELS), optionLabels: PHASE_LABELS },
+  { id: "matched_names", group: "event", en: "Matched name", ru: "Имя совпадения", variable: "matched_names", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains"] },
+  { id: "matched_values", group: "event", en: "Matched value", ru: "Значение совпадения", variable: "matched_values", valueStyle: "quote", defaultOp: "~=", ops: ["==", "~="], hint: true },
+  { id: "transaction_id", group: "event", en: "Transaction", ru: "Транзакция", variable: "transaction_id", valueStyle: "token", defaultOp: "==", ops: ["==", "!="] },
+  { id: "request_method", group: "request", en: "Method", ru: "Метод", variable: "REQUEST_METHOD", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "in"], options: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
+  { id: "request_uri", group: "request", en: "URI", ru: "URI", variable: "REQUEST_URI", valueStyle: "quote", defaultOp: "contains", ops: ["==", "!=", "contains", "~=", "in"] },
+  { id: "request_path", group: "request", en: "Path", ru: "Путь", variable: "REQUEST_PATH", valueStyle: "quote", defaultOp: "contains", ops: ["==", "!=", "contains", "~="] },
+  { id: "request_size", group: "request", en: "Request size", ru: "Размер запроса", variable: "REQUEST_SIZE", valueStyle: "number", defaultOp: ">=", ops: ["==", "!=", ">", "<", ">=", "<=", "between"] },
+  { id: "request_get", group: "request", en: "GET parameter", ru: "GET-параметр", variable: "REQUEST_GET", kind: "map", valueStyle: "quote", defaultOp: "==", ops: ["==", "contains"] },
+  { id: "request_post", group: "request", en: "POST parameter", ru: "POST-параметр", variable: "REQUEST_POST", kind: "map", valueStyle: "quote", defaultOp: "==", ops: ["==", "contains"] },
+  { id: "request_headers", group: "request", en: "Request header", ru: "Заголовок запроса", variable: "REQUEST_HEADERS", kind: "map", valueStyle: "quote", defaultOp: "contains", ops: ["==", "contains"] },
+  { id: "request_cookies", group: "request", en: "Cookie", ru: "Куки", variable: "REQUEST_COOKIES", kind: "map", valueStyle: "quote", defaultOp: "==", ops: ["==", "contains"] },
+  { id: "raw_request", group: "request", en: "Raw request", ru: "Сырой запрос", variable: "raw_request", kind: "raw", valueStyle: "quote", defaultOp: "contains", ops: ["contains", "~="] },
+  { id: "response_status_code", group: "response", en: "Status code", ru: "Код ответа", variable: "RESPONSE_STATUS_CODE", valueStyle: "number", defaultOp: "==", ops: ["==", "!=", ">", "<", ">=", "<=", "between", "in"] },
+  { id: "response_size", group: "response", en: "Response size", ru: "Размер ответа", variable: "RESPONSE_SIZE", valueStyle: "number", defaultOp: ">=", ops: ["==", "!=", ">", "<", ">=", "<=", "between"] },
+  { id: "response_headers", group: "response", en: "Response header", ru: "Заголовок ответа", variable: "RESPONSE_HEADERS", kind: "map", valueStyle: "quote", defaultOp: "==", ops: ["==", "contains"] },
+  { id: "raw_response", group: "response", en: "Raw response", ru: "Сырой ответ", variable: "raw_response", kind: "raw", valueStyle: "quote", defaultOp: "contains", ops: ["contains", "~="] },
+  { id: "client_ip", group: "client", en: "IP address", ru: "IP-адрес", variable: "CLIENT_IP", valueStyle: "ip", defaultOp: "==", ops: ["==", "in"] },
+  { id: "client_country", group: "client", en: "Country", ru: "Страна", variable: "CLIENT_COUNTRY", valueStyle: "token", defaultOp: "==", ops: ["==", "!=", "in"] },
+  { id: "client_username", group: "client", en: "Username", ru: "Логин", variable: "client_username", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "exists"] },
+  { id: "client_browser_name", group: "client", en: "Browser", ru: "Браузер", variable: "CLIENT_BROWSER_NAME", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "in"] },
+  { id: "client_browser_version", group: "client", en: "Browser version", ru: "Версия браузера", variable: "CLIENT_BROWSER_VERSION", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "~="] },
+  { id: "client_os_name", group: "client", en: "Operating system", ru: "ОС", variable: "CLIENT_OS_NAME", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains"] },
+  { id: "app_name", group: "app", en: "Web application", ru: "Веб-приложение", variable: "app_name", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "in"] },
+  { id: "app_id", group: "app", en: "Application id", ru: "Идентификатор приложения", variable: "app_id", valueStyle: "token", defaultOp: "==", ops: ["==", "!="] },
 ];
 
 const OP_LABELS = {
@@ -80,6 +80,7 @@ const COPY = {
     and: "AND",
     or: "OR",
     not: "Exclude",
+    notLine: "Exclude (Not) Condition",
     operator: "Operator",
     value: "Value",
     from: "From",
@@ -95,9 +96,17 @@ const COPY = {
     empty: "Enter a value",
     hint: "With a regex, add another condition, such as matched name or URI.",
     failed: "Could not apply the filter.",
+    check: "Check",
+    sample: "String to test",
+    previous: "Previous match",
+    nextMatch: "Next match",
+    match: "Match",
+    of: "of",
     text: "Text filter",
     graph: "Graphical filter",
     suggest: "From microanalysis",
+    percent: "Percent",
+    amount: "Count",
   },
   ru: {
     filters: "Фильтры",
@@ -109,6 +118,7 @@ const COPY = {
     and: "И",
     or: "ИЛИ",
     not: "Кроме",
+    notLine: "Кроме (Not) Условие",
     operator: "Оператор",
     value: "Значение",
     from: "От",
@@ -124,9 +134,17 @@ const COPY = {
     empty: "Укажите значение",
     hint: "Для регулярного выражения добавьте ещё условие, например имя совпадения или URI.",
     failed: "Не удалось применить фильтр.",
+    check: "Проверка",
+    sample: "Строка для проверки",
+    previous: "Предыдущее совпадение",
+    nextMatch: "Следующее совпадение",
+    match: "Совпадение",
+    of: "из",
     text: "Текстовый фильтр",
     graph: "Графический фильтр",
     suggest: "Из микроанализа",
+    percent: "Процент",
+    amount: "Количество",
   },
 };
 
@@ -152,12 +170,16 @@ let filterBarFrame = 0;
 let filterBarObserver = null;
 let filterBarStopped = false;
 let filterBarEnabled = false;
+let filterBarDebugEnabled = false;
+let filterBarDebugSeen = 0;
+const filterBarDebugLines = [];
 let filterBarMode = "text";
 let filterBarMonaco = null;
 let filterBarRequire = null;
 let filterBarTheme = null;
 let filterBarModel = { join: "and", search: "", pipes: [], raw: "" };
 let filterBarCompiled = undefined;
+let filterBarStale = null;
 let filterBarSuspend = false;
 let filterBarDraft = null;
 let filterBarAnchor = null;
@@ -169,6 +191,9 @@ let filterBarRangeWait = null;
 let filterBarBridgeReady = null;
 let filterBarSuggestSeq = 0;
 const filterBarSuggestCache = new Map();
+const filterBarRuleNames = new Map();
+const filterBarRuleMiss = new Set();
+let filterBarRuleLookup = null;
 
 function filterBarAlive() {
   try {
@@ -225,6 +250,39 @@ function applyFilterBarSetting(enabled) {
 
 function fieldById(id) {
   return FILTER_FIELDS.find((field) => field.id === id) || null;
+}
+
+function fieldTitle(field, language) {
+  const label = field[language] || field.ru;
+  return field.variable ? `${label} (${field.variable})` : label;
+}
+
+function switchDraftField(draft, nextId) {
+  const next = fieldById(nextId);
+  if (!next || next.id === draft.param) {
+    return;
+  }
+  const previous = fieldById(draft.param);
+  const items = pipeItems(draft);
+  draft.param = next.id;
+  if (!next.ops.includes(draft.op)) {
+    draft.op = next.defaultOp;
+  }
+  if (next.kind !== "map") {
+    draft.mapMode = "named";
+    draft.mapKey = "";
+  }
+  if (next.kind !== "raw") {
+    draft.hex = false;
+  }
+  if (next.options) {
+    const allowed = new Set(next.options);
+    draft.value = items.filter((item) => allowed.has(item));
+  } else if (previous && previous.options) {
+    draft.value = draft.op === "in" ? items : (items[0] || "");
+  }
+  draft.suggestions = null;
+  draft.suggestionsRendered = false;
 }
 
 function filterBarLang() {
@@ -326,14 +384,112 @@ function compilePipe(pipe) {
       ? `${target} in ${items[0]}`
       : `${target} in [${items.map((item) => formatScalar(field, item)).join(", ")}]`;
   } else {
-    body = `${target} ${pipe.op} ${formatScalar(field, items[0])}`;
+    const op = pipe.op === "~=" ? "regex" : pipe.op;
+    body = `${target} ${op} ${formatScalar(field, items[0])}`;
   }
   return negate ? `not ${body}` : body;
 }
 
+const RULE_ID_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// В API 4.5.0, 4.5.1 и 4.5.2 пользовательский rule_id (UUID) нельзя класть в in.
+// Системные идентификаторы в один in собираются. Когда исправят, поставить сюда версию,
+// начиная с которой UUID тоже можно включать в in, например [4, 5, 3].
+const RULE_ID_IN_FIXED = null;
+
+function userRuleId(value) {
+  return RULE_ID_UUID.test(String(value || "").trim());
+}
+
+function splitRuleIdPipe(pipe) {
+  if (RULE_ID_IN_FIXED || !pipe || pipe.param !== "rule_id") {
+    return [pipe];
+  }
+  if (pipe.op !== "in" && pipe.op !== "==" && pipe.op !== "!=") {
+    return [pipe];
+  }
+  const items = pipeItems(pipe);
+  const users = items.filter(userRuleId);
+  const systems = items.filter((item) => !userRuleId(item));
+  if (!users.length) {
+    return [pipe];
+  }
+  const singleOp = pipe.op === "!=" ? "!=" : "==";
+  const pipes = [];
+  if (systems.length === 1) {
+    pipes.push(Object.assign({}, pipe, {
+      op: pipe.op === "in" ? "==" : pipe.op,
+      value: systems[0],
+    }));
+  } else if (systems.length > 1) {
+    pipes.push(Object.assign({}, pipe, {
+      op: pipe.op === "!=" ? "!=" : "in",
+      value: systems.slice(),
+    }));
+  }
+  users.forEach((id) => {
+    pipes.push({
+      id: pipes.length ? nextPipeId() : pipe.id,
+      param: "rule_id",
+      not: Boolean(pipe.not),
+      op: singleOp,
+      value: id,
+      valueTo: "",
+      mapMode: pipe.mapMode || "named",
+      mapKey: pipe.mapKey || "",
+      hex: false,
+    });
+  });
+  if (pipes.length && !pipes.some((item) => item.id === pipe.id)) {
+    pipes[0].id = pipe.id;
+  }
+  if (pipes.length > 1) {
+    const group = pipe.ruleGroup || pipe.id;
+    pipes.forEach((item) => {
+      item.ruleGroup = group;
+    });
+  }
+  return pipes.length ? pipes : [pipe];
+}
+
+function compileClauses(source) {
+  const texts = [];
+  const pending = [];
+  let group = null;
+  const flush = () => {
+    if (!pending.length) {
+      return;
+    }
+    texts.push(pending.length === 1 ? pending[0] : `(${pending.join(" or ")})`);
+    pending.length = 0;
+    group = null;
+  };
+  (source.pipes || []).forEach((pipe) => {
+    splitRuleIdPipe(pipe).forEach((item) => {
+      const text = compilePipe(item);
+      if (!text) {
+        return;
+      }
+      const alternative = source.join !== "or" && item.ruleGroup && item.param === "rule_id" && !item.not && item.op !== "!=";
+      if (!alternative) {
+        flush();
+        texts.push(text);
+        return;
+      }
+      if (group && group !== item.ruleGroup) {
+        flush();
+      }
+      group = item.ruleGroup;
+      pending.push(text);
+    });
+  });
+  flush();
+  return texts;
+}
+
 function compileModel(model) {
   const source = model || { join: "and", search: "", pipes: [], raw: "" };
-  const pipes = (source.pipes || []).map(compilePipe).filter(Boolean);
+  const pipes = compileClauses(source);
   let clause = "";
   if (pipes.length === 1) {
     clause = pipes[0];
@@ -698,6 +854,106 @@ function parseModel(text) {
   }
 }
 
+function filterBarClip(value) {
+  const text = value == null ? "" : String(value);
+  return text.length > 180 ? text.slice(0, 180) + "…" : text;
+}
+
+function ensureFilterDebugPanel() {
+  if (!filterBarTheme) {
+    return null;
+  }
+  let panel = filterBarTheme.querySelector(".ptaf-fb-debug");
+  if (panel) {
+    return panel;
+  }
+  panel = filterBarNode("div", "ptaf-fb-debug is-collapsed");
+  const head = filterBarNode("div", "ptaf-fb-debug-head");
+  const toggle = filterBarNode("button", "ptaf-fb-debug-toggle");
+  toggle.type = "button";
+  toggle.textContent = "Лог";
+  toggle.setAttribute("aria-expanded", "false");
+  const count = filterBarNode("span", "ptaf-fb-debug-count", "0");
+  count.hidden = true;
+  toggle.append(count);
+  toggle.addEventListener("click", () => {
+    const open = panel.classList.toggle("is-open");
+    panel.classList.toggle("is-collapsed", !open);
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      filterBarDebugSeen = filterBarDebugLines.length;
+      count.hidden = true;
+      count.textContent = "0";
+      const body = panel.querySelector(".ptaf-fb-debug-log");
+      if (body) {
+        body.scrollTop = body.scrollHeight;
+      }
+    }
+  });
+  const clear = filterBarNode("button", "ptaf-fb-debug-clear");
+  clear.type = "button";
+  clear.textContent = "Очистить";
+  clear.addEventListener("click", () => {
+    filterBarDebugLines.length = 0;
+    filterBarDebugSeen = 0;
+    syncFilterDebugPanel();
+  });
+  const hide = filterBarNode("button", "ptaf-fb-debug-hide");
+  hide.type = "button";
+  hide.textContent = "Скрыть";
+  hide.addEventListener("click", () => {
+    panel.classList.remove("is-open");
+    panel.classList.add("is-collapsed");
+    toggle.setAttribute("aria-expanded", "false");
+  });
+  const actions = filterBarNode("div", "ptaf-fb-debug-actions");
+  actions.append(toggle, hide, clear);
+  head.append(filterBarNode("span", "ptaf-fb-debug-title", "Отладка фильтра 1.0.238"), actions);
+  panel.append(head, filterBarNode("pre", "ptaf-fb-debug-log"));
+  filterBarTheme.append(panel);
+  return panel;
+}
+
+function syncFilterDebugPanel() {
+  if (!filterBarTheme) {
+    return;
+  }
+  if (!filterBarDebugEnabled) {
+    const current = filterBarTheme.querySelector(".ptaf-fb-debug");
+    if (current) {
+      current.remove();
+    }
+    return;
+  }
+  const panel = ensureFilterDebugPanel();
+  const log = panel.querySelector(".ptaf-fb-debug-log");
+  log.textContent = filterBarDebugLines.length ? filterBarDebugLines.join("\n") + "\n" : "";
+  log.scrollTop = log.scrollHeight;
+  const count = panel.querySelector(".ptaf-fb-debug-count");
+  const fresh = Math.max(0, filterBarDebugLines.length - filterBarDebugSeen);
+  count.textContent = String(fresh);
+  count.hidden = !panel.classList.contains("is-collapsed") || fresh === 0;
+}
+
+function filterBarDebug(message) {
+  const now = new Date();
+  const stamp = String(now.getMinutes()).padStart(2, "0") + ":"
+    + String(now.getSeconds()).padStart(2, "0") + "."
+    + String(now.getMilliseconds()).padStart(3, "0");
+  filterBarDebugLines.push(stamp + "  " + message);
+  if (filterBarDebugLines.length > 200) {
+    const dropped = filterBarDebugLines.length - 200;
+    filterBarDebugLines.splice(0, dropped);
+    filterBarDebugSeen = Math.max(0, filterBarDebugSeen - dropped);
+  }
+  syncFilterDebugPanel();
+}
+
+function applyFilterBarDebug(enabled) {
+  filterBarDebugEnabled = Boolean(enabled);
+  syncFilterDebugPanel();
+}
+
 function filterBarNode(tag, className, text) {
   const node = document.createElement(tag);
   if (className) {
@@ -832,15 +1088,17 @@ function pageFilterCommand(op, text) {
   root.dispatchEvent(new Event("ptaf-filter-command"));
   const result = root.getAttribute("data-ptaf-filter-result");
   const value = root.getAttribute("data-ptaf-filter-text") || "";
+  const debug = root.getAttribute("data-ptaf-filter-debug") || "";
   root.removeAttribute("data-ptaf-filter-op");
   root.removeAttribute("data-ptaf-filter-result");
+  root.removeAttribute("data-ptaf-filter-debug");
   if (op !== "write") {
     root.removeAttribute("data-ptaf-filter-text");
   }
   if (result == null) {
-    return null;
+    return debug ? { ok: false, text: value, debug } : null;
   }
-  return { ok: result === "1", text: value };
+  return { ok: result === "1", text: value, debug };
 }
 
 function readEditorText() {
@@ -861,34 +1119,53 @@ function readEditorText() {
 
 function writeFilter(text) {
   const page = pageFilterCommand("write", text);
+  if (page && page.debug) {
+    filterBarDebug("страница: " + page.debug);
+  } else if (!page) {
+    filterBarDebug("страница не ответила: скрипт фильтра не загружен");
+  }
   if (page && page.ok) {
     return true;
   }
   const apply = editorHandler("apply");
   const clear = editorHandler("clear");
-  const editor = filterEditor();
-  if (editor && typeof editor.setValue === "function") {
-    if (editor.getValue() !== text) {
-      editor.setValue(text);
-    }
-    if (text === "" && clear) {
-      clear();
-    } else if (apply) {
-      apply();
-    }
-    return Boolean(apply || (text === "" && clear));
-  }
   const change = editorHandler("filterChange");
-  if (!change || !apply) {
-    return false;
+  const editor = filterEditor();
+  let wrote = false;
+  if (change) {
+    try {
+      change(text);
+      wrote = true;
+    } catch (error) {
+      /* the editor value below still carries the text */
+    }
   }
-  change(text);
+  if (editor && typeof editor.setValue === "function") {
+    try {
+      if (editor.getValue() !== text) {
+        editor.setValue(text);
+      }
+      wrote = true;
+    } catch (error) {
+      /* a hidden editor can reject a direct edit */
+    }
+  }
   if (text === "" && clear) {
-    clear();
-  } else {
-    apply();
+    try {
+      clear();
+    } catch (error) {
+      /* clearing focuses the editor, which is hidden in graphical mode */
+    }
   }
-  return true;
+  if (apply) {
+    try {
+      apply();
+      wrote = true;
+    } catch (error) {
+      return wrote;
+    }
+  }
+  return wrote;
 }
 
 function showNativeFilter() {
@@ -933,6 +1210,7 @@ function applyFilterBarMode(mode) {
     }
   }
   syncNativeFilter();
+  filterBarStale = null;
   if (filterBarMode === "graph") {
     syncFilterBarFromEditor();
   }
@@ -950,7 +1228,7 @@ function optionLabel(field, value, language) {
 function chipParts(pipe, language) {
   const copy = COPY[language];
   const field = fieldById(pipe.param);
-  const name = field ? field[language] || field.ru : pipe.param;
+  const name = field ? fieldTitle(field, language) : pipe.param;
   if (pipe.op === "exists") {
     return { name, op: pipe.not ? copy.not : "", value: OP_LABELS.exists[language] };
   }
@@ -958,7 +1236,12 @@ function chipParts(pipe, language) {
     return { name, op: pipe.not ? copy.not : "–", value: `${pipe.value} – ${pipe.valueTo}` };
   }
   const items = pipeItems(pipe);
-  const shown = items.map((item) => (field && field.options ? optionLabel(field, item, language) : item)).join(", ");
+  const shown = items.map((item) => {
+    if (field && field.id === "rule_id") {
+      return ruleLabel(item);
+    }
+    return field && field.options ? optionLabel(field, item, language) : item;
+  }).join(", ");
   let prefix = "";
   if (field && field.kind === "map") {
     if (pipe.mapMode === "key") {
@@ -969,9 +1252,16 @@ function chipParts(pipe, language) {
       prefix = `${pipe.mapKey} `;
     }
   }
-  const mark = pipe.op === "!=" || (pipe.not && pipe.op === "in") ? "≠" : (OP_LABELS[pipe.op] ? pipe.op : "");
+  const mark = pipe.op === "!=" || (pipe.not && pipe.op === "in") ? "≠" : (pipe.op === "~=" ? "regex" : (OP_LABELS[pipe.op] ? pipe.op : ""));
   const op = pipe.not && pipe.op !== "!=" && pipe.op !== "in" ? copy.not : mark;
-  return { name, op, value: `${prefix}${shown}`.trim() };
+  return { name, op, value: `${prefix}${shown}`.trim(), title: field && field.id === "rule_id" ? items.join(", ") : "" };
+}
+
+function stopFilterRegex(pop) {
+  if (pop && typeof pop.ptafReStop === "function") {
+    pop.ptafReStop();
+    pop.ptafReStop = null;
+  }
 }
 
 function closeFilterPop() {
@@ -983,6 +1273,8 @@ function closeFilterPop() {
   const pop = filterBarTheme.querySelector(".ptaf-fb-pop");
   if (pop) {
     pop.hidden = true;
+    stopFilterRegex(pop);
+    pop.classList.remove("has-regex");
     pop.replaceChildren();
   }
   const menu = filterBarTheme.querySelector(".ptaf-fb-menu");
@@ -1004,12 +1296,21 @@ function positionFilterBarPop() {
     return;
   }
   const rect = filterBarAnchor.getBoundingClientRect();
+  pop.classList.remove("is-fit");
+  pop.style.height = "auto";
+  pop.style.maxHeight = `${Math.max(240, window.innerHeight - 16)}px`;
+  const spaceBelow = window.innerHeight - rect.bottom - 12;
+  const spaceAbove = rect.top - 12;
+  const available = Math.max(spaceBelow, spaceAbove, 280);
+  if (pop.scrollHeight > available) {
+    pop.classList.add("is-fit");
+    pop.style.height = `${Math.max(280, Math.min(available, window.innerHeight - 16))}px`;
+  }
   const width = pop.offsetWidth;
   const height = pop.offsetHeight;
-  const spaceBelow = window.innerHeight - rect.bottom;
-  const top = spaceBelow > height + 12 || spaceBelow >= rect.top ? rect.bottom + 4 : Math.max(8, rect.top - height - 4);
+  const top = spaceBelow >= height + 8 || spaceBelow >= spaceAbove ? Math.min(rect.bottom + 4, window.innerHeight - height - 8) : Math.max(8, rect.top - height - 4);
   const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
-  pop.style.top = `${top}px`;
+  pop.style.top = `${Math.max(8, top)}px`;
   pop.style.left = `${left}px`;
 }
 
@@ -1038,7 +1339,13 @@ function draftError(draft, field) {
 
 function onFilterRangeMessage(event) {
   const data = event.data;
-  if (!data || data.source !== "ptaf-filter-bar" || !data.timerange || data.timerange.start == null) {
+  if (!data || data.source !== "ptaf-filter-bar") {
+    return;
+  }
+  if (data.debug) {
+    filterBarDebug(String(data.debug));
+  }
+  if (!data.timerange || data.timerange.start == null) {
     return;
   }
   const start = Number(data.timerange.start);
@@ -1055,6 +1362,28 @@ function onFilterRangeMessage(event) {
   }
   filterBarRange = next;
   filterBarSuggestCache.clear();
+  refreshOpenSuggestions();
+}
+
+function refreshOpenSuggestions() {
+  if (!filterBarDraft || !filterBarAnchor || !filterBarTheme) {
+    return;
+  }
+  const slot = filterBarTheme.querySelector(".ptaf-fb-suggest");
+  const field = fieldById(filterBarDraft.param);
+  if (!slot || !slot.isConnected || !field) {
+    return;
+  }
+  const seq = ++filterBarSuggestSeq;
+  loadSuggestions(field).then((items) => {
+    if (seq !== filterBarSuggestSeq || !slot.isConnected || !filterBarDraft) {
+      return;
+    }
+    filterBarDraft.suggestions = items;
+    renderSuggestions(filterBarAnchor, field, filterBarDraft, items);
+  }).catch(() => {
+    /* the typed value still applies */
+  });
 }
 
 function installFilterRangeBridge() {
@@ -1066,6 +1395,10 @@ function installFilterRangeBridge() {
   }
   filterBarRangeHooked = true;
   window.addEventListener("message", onFilterRangeMessage);
+  if (document.documentElement && document.documentElement.dataset.ptafFilterPage === "1") {
+    filterBarBridgeReady = Promise.resolve();
+    return filterBarBridgeReady;
+  }
   filterBarBridgeReady = new Promise((resolve) => {
     try {
       const script = document.createElement("script");
@@ -1074,9 +1407,13 @@ function installFilterRangeBridge() {
         script.remove();
         resolve();
       };
-      script.onerror = () => resolve();
+      script.onerror = () => {
+        filterBarDebug("тег скрипта фильтра заблокирован, нужна перезагрузка вкладки");
+        resolve();
+      };
       (document.documentElement || document.head).append(script);
     } catch (error) {
+      filterBarDebug("скрипт фильтра не встроился");
       resolve();
     }
   });
@@ -1113,7 +1450,50 @@ function requestProductRefresh() {
   return true;
 }
 
-function ensureFilterRange() {
+const RANGE_PRESETS = {
+  last_5_minutes: 5 * 60,
+  last_10_minutes: 10 * 60,
+  last_15_minutes: 15 * 60,
+  last_30_minutes: 30 * 60,
+  last_hour: 60 * 60,
+  last_6_hours: 6 * 60 * 60,
+  last_12_hours: 12 * 60 * 60,
+  last_day: 24 * 60 * 60,
+  last_week: 7 * 24 * 60 * 60,
+};
+
+function presetRange() {
+  let preset = "";
+  try {
+    const stored = JSON.parse(sessionStorage.getItem("PTAF__ATTACKS") || "{}");
+    const data = stored && stored.data ? stored.data : {};
+    const model = data.filterByTimeModel;
+    const index = Number(data.currentFilterIndex);
+    if (Array.isArray(model) && Number.isFinite(index)) {
+      preset = model[index] || "";
+    }
+  } catch (error) {
+    preset = "";
+  }
+  if (!preset || preset === "range") {
+    return null;
+  }
+  if (preset === "all_time") {
+    return { start: 0 };
+  }
+  if (preset === "last_month") {
+    const date = new Date();
+    date.setMonth(date.getMonth() - 1);
+    return { start: date.getTime() / 1000 };
+  }
+  const seconds = RANGE_PRESETS[preset];
+  if (!seconds) {
+    return null;
+  }
+  return { start: Date.now() / 1000 - seconds };
+}
+
+function watchFilterRange() {
   if (filterBarRange) {
     return Promise.resolve(filterBarRange);
   }
@@ -1130,9 +1510,153 @@ function ensureFilterRange() {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     filterBarRangeWait = null;
-    return filterBarRange || { start: Date.now() / 1000 - 15 * 60 };
+    return filterBarRange || null;
   })();
   return filterBarRangeWait;
+}
+
+function ensureFilterRange() {
+  if (filterBarRange) {
+    return Promise.resolve(filterBarRange);
+  }
+  const preset = presetRange();
+  const watched = watchFilterRange();
+  if (preset) {
+    return Promise.resolve(preset);
+  }
+  return watched.then((range) => range || { start: Date.now() / 1000 - 15 * 60 });
+}
+
+function rememberRuleName(id, name) {
+  const key = String(id || "").trim();
+  const label = String(name || "").trim();
+  if (!key || !label || label === key) {
+    return false;
+  }
+  filterBarRuleMiss.delete(key);
+  if (filterBarRuleNames.get(key) === label) {
+    return false;
+  }
+  filterBarRuleNames.set(key, label);
+  return true;
+}
+
+function ruleLabel(id) {
+  const key = String(id || "").trim();
+  return filterBarRuleNames.get(key) || key;
+}
+
+function ruleTokens(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean);
+  }
+  return String(value || "").split(",").map((item) => item.trim()).filter(Boolean);
+}
+
+function displayRuleItems(value) {
+  return ruleTokens(value).map(ruleLabel).join(", ");
+}
+
+function ruleIdForLabel(text) {
+  const trimmed = String(text || "").trim();
+  if (!trimmed || filterBarRuleNames.has(trimmed)) {
+    return trimmed;
+  }
+  for (const [id, name] of filterBarRuleNames) {
+    if (name === trimmed) {
+      return id;
+    }
+  }
+  return trimmed;
+}
+
+function ruleValueFromInput(text) {
+  return String(text || "").split(",").map(ruleIdForLabel).filter(Boolean).join(", ");
+}
+
+function ruleIdsInUse() {
+  const ids = [];
+  const take = (pipe) => {
+    if (pipe && pipe.param === "rule_id") {
+      pipeItems(pipe).forEach((id) => ids.push(id));
+    }
+  };
+  (filterBarModel.pipes || []).forEach(take);
+  take(filterBarDraft);
+  return ids;
+}
+
+function paintOpenRuleValue() {
+  const draft = filterBarDraft;
+  if (!draft || draft.param !== "rule_id" || !filterBarTheme) {
+    return;
+  }
+  const input = filterBarTheme.querySelector(".ptaf-fb-pop .ptaf-fb-value .ptaf-fb-input");
+  if (!input) {
+    return;
+  }
+  const shown = displayRuleItems(draft.value);
+  const raw = ruleTokens(draft.value).join(", ");
+  const focused = filterBarTheme.getRootNode().activeElement === input;
+  if (focused && input.value !== raw && input.value !== shown) {
+    return;
+  }
+  if (input.value !== shown) {
+    input.value = shown;
+    fitFilterValue(input);
+  }
+}
+
+function fitFilterValue(node) {
+  if (!node || node.tagName !== "TEXTAREA") {
+    return;
+  }
+  node.style.height = "auto";
+  node.style.height = `${Math.min(node.scrollHeight, 96)}px`;
+}
+
+function ensureRuleNames() {
+  const missing = [...new Set(ruleIdsInUse())].filter((id) => id && !filterBarRuleNames.has(id) && !filterBarRuleMiss.has(id));
+  if (!missing.length || filterBarRuleLookup || typeof api !== "function") {
+    return;
+  }
+  const field = fieldById("rule_id");
+  const wanted = missing.slice(0, 20);
+  filterBarRuleLookup = (async () => {
+    const seen = new Set();
+    try {
+      const timerange = await ensureFilterRange();
+      const body = await api("/threats/events/count_query", {
+        method: "POST",
+        body: {
+          filter: wanted.map((id) => `rule_id == ${formatScalar(field, id)}`).join(" or "),
+          timerange,
+          groupby: ["rule_id", "rule_name"],
+          page: { offset: 0, length: wanted.length },
+        },
+      });
+      ((body && body.items) || []).forEach((item) => {
+        const group = item.group || {};
+        if (group.rule_id && group.rule_name && rememberRuleName(group.rule_id, group.rule_name)) {
+          seen.add(String(group.rule_id));
+        } else if (group.rule_id) {
+          seen.add(String(group.rule_id));
+        }
+      });
+    } catch (error) {
+      wanted.forEach((id) => filterBarRuleMiss.add(id));
+    }
+    wanted.forEach((id) => {
+      if (!filterBarRuleNames.has(id)) {
+        filterBarRuleMiss.add(id);
+      }
+    });
+    filterBarRuleLookup = null;
+    if (seen.size && filterBarTheme) {
+      renderFilterBar();
+      paintOpenRuleValue();
+    }
+  })();
 }
 
 function formatCount(count) {
@@ -1144,8 +1668,28 @@ function formatCount(count) {
   }
 }
 
+const SUGGEST_LIMIT = 20;
+
 function suggestKey(fieldId, filter, timerange) {
-  return JSON.stringify([fieldId, filter, timerange.start, timerange.end || ""]);
+  return JSON.stringify([fieldId, filter, timerange.start, timerange.end || "", SUGGEST_LIMIT]);
+}
+
+function suggestionFilter() {
+  const draft = filterBarDraft;
+  const model = filterBarModel;
+  if (!draft || !draft.id || !model || !Array.isArray(model.pipes)) {
+    return readEditorText();
+  }
+  const pipes = model.pipes.filter((pipe) => pipe.id !== draft.id);
+  if (pipes.length === model.pipes.length) {
+    return readEditorText();
+  }
+  return compileModel({
+    join: model.join,
+    search: model.search,
+    pipes,
+    raw: model.raw,
+  });
 }
 
 async function loadSuggestions(field) {
@@ -1153,7 +1697,7 @@ async function loadSuggestions(field) {
   if (!groupby || typeof api !== "function") {
     return [];
   }
-  const filter = readEditorText();
+  const filter = suggestionFilter();
   const timerange = await ensureFilterRange();
   const key = suggestKey(field.id, filter, timerange);
   if (filterBarSuggestCache.has(key)) {
@@ -1165,7 +1709,7 @@ async function loadSuggestions(field) {
       filter,
       timerange,
       groupby,
-      page: { offset: 0, length: 5 },
+      page: { offset: 0, length: SUGGEST_LIMIT },
     },
   });
   const items = ((body && body.items) || []).map((item) => {
@@ -1178,6 +1722,7 @@ async function loadSuggestions(field) {
     let label = value;
     if (field.id === "rule_id" && group.rule_name) {
       label = String(group.rule_name);
+      rememberRuleName(value, label);
     } else if (field.optionLabels) {
       label = optionLabel(field, value, filterBarLang());
     }
@@ -1194,38 +1739,96 @@ async function loadSuggestions(field) {
 }
 
 function selectSuggestion(draft, field, value) {
+  const comparable = draft.op === "==" || draft.op === "!=" || draft.op === "contains" || draft.op === "in";
+  if (!field.ops.includes("in") || !comparable) {
+    draft.value = String(draft.value) === value ? "" : value;
+    return;
+  }
+  const next = new Set(pipeItems(draft));
+  if (next.has(value)) {
+    next.delete(value);
+  } else {
+    next.add(value);
+  }
+  const ordered = [];
   if (field.options) {
-    const next = new Set(pipeItems(draft));
-    if (next.has(value)) {
-      next.delete(value);
-    } else {
-      next.add(value);
-    }
-    const ordered = field.options.filter((item) => next.has(item));
-    next.forEach((item) => {
-      if (!ordered.includes(item)) {
+    field.options.forEach((item) => {
+      if (next.has(item)) {
         ordered.push(item);
+        next.delete(item);
       }
     });
+  }
+  next.forEach((item) => ordered.push(item));
+  if (ordered.length > 1) {
+    draft.op = draft.op === "!=" ? "!=" : "in";
+  } else if (draft.op === "in") {
+    draft.op = "==";
+  }
+  if (ordered.length > 1 || draft.op === "in") {
     draft.value = ordered;
-    if (ordered.length > 1 && (draft.op === "==" || draft.op === "!=") && field.ops.includes("in")) {
-      draft.op = draft.op === "!=" ? "!=" : "in";
-    } else if (ordered.length <= 1 && draft.op === "in") {
-      draft.op = "==";
+  } else {
+    draft.value = ordered[0] || "";
+  }
+}
+
+function suggestTrace(pattern) {
+  const text = String(pattern || "").trim();
+  if (!text || typeof dashMxCompile !== "function") {
+    return null;
+  }
+  return dashMxCompile(text);
+}
+
+function paintSuggestLabel(label, value, trace) {
+  label.replaceChildren();
+  if (!trace || !trace.re || typeof dashMxTraceText !== "function") {
+    label.textContent = value;
+    return false;
+  }
+  const parsed = dashMxTraceText(value, trace);
+  if (!parsed || parsed.error || !parsed.hit) {
+    label.textContent = value;
+    return false;
+  }
+  parsed.parts.forEach((part) => {
+    if (!part.hit) {
+      label.append(document.createTextNode(part.text));
+      return;
     }
+    const mark = document.createElement("mark");
+    if (part.spans && part.spans.length && typeof dashMxTraceSegments === "function") {
+      dashMxTraceSegments(value, part.start, part.start + part.text.length, part.spans).forEach((segment) => {
+        const atom = document.createElement("span");
+        atom.className = "ptaf-mx-atom";
+        atom.dataset.nodes = segment.ids.join(" ");
+        atom.textContent = value.slice(segment.textStart, segment.textEnd);
+        mark.append(atom);
+      });
+    }
+    if (!mark.childNodes.length) {
+      mark.textContent = part.text;
+    }
+    label.append(mark);
+  });
+  return true;
+}
+
+function paintSuggestMatches(draft) {
+  const pop = filterBarTheme && filterBarTheme.querySelector(".ptaf-fb-pop");
+  const slot = pop && pop.querySelector(".ptaf-fb-suggest");
+  if (!slot || !draft || draft.op !== "~=") {
     return;
   }
-  if (draft.op === "in") {
-    const next = new Set(pipeItems(draft));
-    if (next.has(value)) {
-      next.delete(value);
-    } else {
-      next.add(value);
+  const trace = suggestTrace(draft.value);
+  slot.querySelectorAll(".ptaf-fb-suggest-item").forEach((button) => {
+    const label = button.querySelector(".ptaf-fb-suggest-label");
+    if (!label) {
+      return;
     }
-    draft.value = [...next].join(", ");
-    return;
-  }
-  draft.value = String(draft.value) === value ? "" : value;
+    const hit = paintSuggestLabel(label, button.dataset.label || button.dataset.value || label.textContent, trace);
+    button.classList.toggle("is-hit", hit);
+  });
 }
 
 function renderSuggestions(anchor, field, draft, items) {
@@ -1240,17 +1843,57 @@ function renderSuggestions(anchor, field, draft, items) {
     return;
   }
   slot.hidden = false;
-  slot.append(filterBarNode("div", "ptaf-fb-label", filterBarText().suggest));
+  const copy = filterBarText();
+  slot.append(filterBarNode("div", "ptaf-fb-label", copy.suggest));
+  const head = filterBarNode("div", "ptaf-fb-suggest-head");
+  head.append(
+    filterBarNode("span"),
+    filterBarNode("span"),
+    filterBarNode("span", "ptaf-fb-suggest-count", copy.amount),
+  );
+  slot.append(head);
   const selected = new Set(pipeItems(draft));
-  items.forEach((item) => {
+  const trace = draft.op === "~=" ? suggestTrace(draft.value) : null;
+  const ranked = items.slice().sort((left, right) => (Number(right.count) || 0) - (Number(left.count) || 0));
+  const total = ranked.reduce((sum, item) => sum + (Number(item.count) || 0), 0);
+  const palette = typeof DASH_OV_SLICE !== "undefined"
+    ? DASH_OV_SLICE
+    : ["#e06b5c", "#5b8def", "#e0a045", "#2f9e6b", "#c46bd4", "#3db8c9"];
+  ranked.forEach((item, index) => {
     const button = filterBarNode("button", "ptaf-fb-suggest-item");
     button.type = "button";
-    button.title = item.label;
+    button.title = item.label === item.value ? item.label : `${item.label} (${item.value})`;
+    button.dataset.value = item.value;
+    button.dataset.label = item.label;
     button.classList.toggle("is-on", selected.has(item.value));
     const label = filterBarNode("span", "ptaf-fb-suggest-label", item.label);
-    const count = filterBarNode("span", "ptaf-fb-suggest-count", formatCount(item.count));
-    button.append(label, count);
+    if (trace) {
+      try {
+        button.classList.toggle("is-hit", paintSuggestLabel(label, item.label, trace));
+      } catch (error) {
+        label.textContent = item.value;
+      }
+    }
+    const share = total ? (Number(item.count) || 0) / total : 0;
+    const track = filterBarNode("span", "ptaf-fb-suggest-track");
+    const bar = document.createElement("i");
+    bar.style.width = `${share * 100}%`;
+    if (item.count > 0 && share < 0.01) {
+      bar.style.minWidth = "2px";
+    }
+    const severityColor = field.id === "event_severity" && typeof DASH_OV_SEV_COLOR !== "undefined"
+      ? (DASH_OV_SEV_COLOR[item.value] || (item.value === "info" ? DASH_OV_SEV_COLOR.none : ""))
+      : "";
+    bar.style.background = severityColor || palette[index % palette.length];
+    const pctText = typeof dashOvPercent === "function" ? dashOvPercent(share) : `${Math.round(share * 100)}%`;
+    const countText = typeof dashOvCompact === "function" ? dashOvCompact(item.count) : formatCount(item.count);
+    track.append(bar, filterBarNode("span", "ptaf-fb-suggest-pct", pctText));
+    const count = filterBarNode("span", "ptaf-fb-suggest-count", countText);
+    button.append(label, track, count);
     button.addEventListener("click", () => {
+      if (field.id === "rule_id") {
+        rememberRuleName(item.value, item.label);
+      }
       selectSuggestion(draft, field, item.value);
       draft.suggestions = items;
       fillPipePop(anchor);
@@ -1260,8 +1903,138 @@ function renderSuggestions(anchor, field, draft, items) {
   positionFilterBarPop();
 }
 
+function choiceRows(field, items) {
+  const language = filterBarLang();
+  const counts = new Map();
+  (items || []).forEach((item) => {
+    counts.set(String(item.value), item);
+  });
+  const known = new Set(field.options.map((value) => String(value)));
+  const rows = field.options.map((value) => {
+    const found = counts.get(String(value));
+    return {
+      value: String(value),
+      label: optionLabel(field, value, language),
+      count: found ? Number(found.count) || 0 : 0,
+    };
+  });
+  (items || []).filter((item) => !known.has(String(item.value)))
+    .map((item) => ({
+      value: String(item.value),
+      label: item.label || String(item.value),
+      count: Number(item.count) || 0,
+    }))
+    .sort((left, right) => right.count - left.count)
+    .forEach((row) => rows.push(row));
+  const listed = new Set(rows.map((row) => row.value));
+  pipeItems(filterBarDraft || { value: "" }).forEach((value) => {
+    const token = String(value);
+    if (!listed.has(token)) {
+      rows.push({ value: token, label: optionLabel(field, token, language), count: 0 });
+    }
+  });
+  return rows;
+}
+
+function toggleChoice(draft, field, value, checked, catalog) {
+  const next = new Set(pipeItems(draft));
+  if (checked) {
+    next.add(value);
+  } else {
+    next.delete(value);
+  }
+  draft.value = catalog.filter((item) => next.has(item));
+  if (draft.value.length > 1 && (draft.op === "==" || draft.op === "!=")) {
+    draft.op = draft.op === "!=" ? "!=" : "in";
+  } else if (draft.value.length <= 1 && draft.op === "in") {
+    draft.op = "==";
+  }
+  const opSelect = filterBarTheme && filterBarTheme.querySelector(".ptaf-fb-op-row select");
+  if (opSelect && field.ops.includes(draft.op)) {
+    opSelect.value = draft.op;
+  }
+}
+
+function renderChoiceStats(anchor, field, draft, items) {
+  const pop = filterBarTheme && filterBarTheme.querySelector(".ptaf-fb-pop");
+  const slot = pop && pop.querySelector(".ptaf-fb-suggest.is-choices");
+  if (!slot) {
+    return;
+  }
+  const copy = filterBarText();
+  const rows = choiceRows(field, items);
+  const catalog = rows.map((row) => row.value);
+  const selected = new Set(pipeItems(draft));
+  const total = rows.reduce((sum, row) => sum + row.count, 0);
+  const palette = typeof DASH_OV_SLICE !== "undefined"
+    ? DASH_OV_SLICE
+    : ["#e06b5c", "#5b8def", "#e0a045", "#2f9e6b", "#c46bd4", "#3db8c9"];
+  slot.replaceChildren();
+  slot.hidden = false;
+  const head = filterBarNode("div", "ptaf-fb-suggest-head");
+  head.append(
+    filterBarNode("span"),
+    filterBarNode("span"),
+    filterBarNode("span"),
+    filterBarNode("span", "ptaf-fb-suggest-count", copy.amount),
+  );
+  slot.append(head);
+  rows.forEach((row, index) => {
+    const line = filterBarNode("label", "ptaf-fb-suggest-item");
+    line.title = row.label;
+    line.classList.toggle("is-on", selected.has(row.value));
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = selected.has(row.value);
+    input.addEventListener("change", () => {
+      toggleChoice(draft, field, row.value, input.checked, catalog);
+      line.classList.toggle("is-on", input.checked);
+    });
+    const label = filterBarNode("span", "ptaf-fb-suggest-label", row.label);
+    const share = total ? row.count / total : 0;
+    const track = filterBarNode("span", "ptaf-fb-suggest-track");
+    const bar = document.createElement("i");
+    bar.style.width = `${share * 100}%`;
+    if (row.count > 0 && share < 0.01) {
+      bar.style.minWidth = "2px";
+    }
+    const severityColor = field.id === "event_severity" && typeof DASH_OV_SEV_COLOR !== "undefined"
+      ? (DASH_OV_SEV_COLOR[row.value] || (row.value === "info" ? DASH_OV_SEV_COLOR.none : ""))
+      : "";
+    bar.style.background = severityColor || palette[index % palette.length];
+    const pctText = typeof dashOvPercent === "function" ? dashOvPercent(share) : `${Math.round(share * 100)}%`;
+    const countText = typeof dashOvCompact === "function" ? dashOvCompact(row.count) : formatCount(row.count);
+    track.append(bar, filterBarNode("span", "ptaf-fb-suggest-pct", pctText));
+    line.append(input, label, track, filterBarNode("span", "ptaf-fb-suggest-count", countText));
+    slot.append(line);
+  });
+  positionFilterBarPop();
+}
+
 function attachSuggestions(anchor, field, draft) {
-  if (!MICRO_GROUP[field.id] || draft.op === "exists" || draft.op === "between" || draft.op === "~=") {
+  if (field.options && draft.op !== "exists" && draft.op !== "between" && MICRO_GROUP[field.id]) {
+    const pop = filterBarTheme.querySelector(".ptaf-fb-pop");
+    const slot = filterBarNode("div", "ptaf-fb-suggest is-choices");
+    const valueSlot = pop.querySelector(".ptaf-fb-value");
+    if (valueSlot) {
+      valueSlot.after(slot);
+    } else {
+      pop.append(slot);
+    }
+    renderChoiceStats(anchor, field, draft, draft.suggestions || []);
+    const seq = ++filterBarSuggestSeq;
+    loadSuggestions(field).then((items) => {
+      if (seq !== filterBarSuggestSeq || !slot.isConnected) {
+        return;
+      }
+      draft.suggestions = items;
+      renderChoiceStats(anchor, field, draft, items);
+    }).catch(() => {
+      /* known values stay in the list without counts */
+    });
+    return;
+  }
+  if (!MICRO_GROUP[field.id] || draft.op === "exists" || draft.op === "between") {
     return;
   }
   const pop = filterBarTheme.querySelector(".ptaf-fb-pop");
@@ -1283,6 +2056,7 @@ function attachSuggestions(anchor, field, draft) {
       return;
     }
     draft.suggestions = items;
+    paintOpenRuleValue();
     const choices = field.options || [];
     const extra = items.some((item) => !choices.includes(item.value));
     if (extra && field.options && !(draft.suggestionsRendered)) {
@@ -1302,8 +2076,28 @@ function fillPipePop(anchor) {
   const draft = filterBarDraft;
   const field = fieldById(draft.param);
   const pop = filterBarTheme.querySelector(".ptaf-fb-pop");
+  stopFilterRegex(pop);
   pop.replaceChildren();
-  pop.append(filterBarNode("div", "ptaf-fb-pop-title", field[language] || field.ru));
+  const parameter = filterBarNode("label", "ptaf-fb-field");
+  parameter.append(filterBarNode("span", "ptaf-fb-label", copy.menuSearch));
+  const paramSelect = filterBarNode("select", "ptaf-fb-select");
+  FILTER_GROUPS.forEach((group) => {
+    const optgroup = document.createElement("optgroup");
+    optgroup.label = group[language];
+    FILTER_FIELDS.filter((item) => item.group === group.id).forEach((item) => {
+      const option = filterBarNode("option", "", fieldTitle(item, language));
+      option.value = item.id;
+      optgroup.append(option);
+    });
+    paramSelect.append(optgroup);
+  });
+  paramSelect.value = field.id;
+  paramSelect.addEventListener("change", () => {
+    switchDraftField(draft, paramSelect.value);
+    fillPipePop(anchor);
+  });
+  parameter.append(paramSelect);
+  pop.append(parameter);
 
   if (field.kind === "map") {
     const mode = filterBarNode("label", "ptaf-fb-field");
@@ -1334,11 +2128,22 @@ function fillPipePop(anchor) {
     }
   }
 
-  const operator = filterBarNode("label", "ptaf-fb-field");
-  operator.append(filterBarNode("span", "ptaf-fb-label", copy.operator));
+  const operator = filterBarNode("div", "ptaf-fb-field");
+  operator.append(filterBarNode("span", "ptaf-fb-label", copy.notLine));
+  const opRow = filterBarNode("div", "ptaf-fb-op-row");
+  const exclude = filterBarNode("label", "ptaf-fb-check ptaf-fb-exclude");
+  const notBox = document.createElement("input");
+  notBox.type = "checkbox";
+  notBox.checked = Boolean(draft.not);
+  notBox.setAttribute("aria-label", copy.not);
+  notBox.addEventListener("change", () => {
+    draft.not = notBox.checked;
+  });
+  exclude.append(notBox);
   const opSelect = filterBarNode("select", "ptaf-fb-select");
   field.ops.forEach((op) => {
-    const option = filterBarNode("option", "", `${op}  ${OP_LABELS[op][language]}`);
+    const token = op === "~=" ? "regex" : op;
+    const option = filterBarNode("option", "", `${token}  ${OP_LABELS[op][language]}`);
     option.value = op;
     opSelect.append(option);
   });
@@ -1350,11 +2155,13 @@ function fillPipePop(anchor) {
     draft.op = opSelect.value;
     fillPipePop(anchor);
   });
-  operator.append(opSelect);
+  opRow.append(exclude, opSelect);
+  operator.append(opRow);
   pop.append(operator);
 
   const valueSlot = filterBarNode("div", "ptaf-fb-value");
-  if (field.options && draft.op !== "between" && draft.op !== "exists") {
+  let patternInput = null;
+  if (field.options && draft.op !== "between" && draft.op !== "exists" && !MICRO_GROUP[field.id]) {
     const checks = filterBarNode("div", "ptaf-fb-checks");
     const selected = new Set(pipeItems(draft));
     const choiceValues = field.options.slice();
@@ -1405,19 +2212,30 @@ function fillPipePop(anchor) {
       row.append(fieldWrap);
     });
     valueSlot.append(row);
-  } else if (draft.op !== "exists") {
+  } else if (!(field.options && MICRO_GROUP[field.id]) && draft.op !== "exists") {
     const fieldWrap = filterBarNode("label", "ptaf-fb-field");
     fieldWrap.append(filterBarNode("span", "ptaf-fb-label", copy.value));
-    const input = filterBarNode("input", "ptaf-fb-input");
-    input.value = Array.isArray(draft.value) ? draft.value.join(", ") : (draft.value || "");
+    const input = filterBarNode("textarea", "ptaf-fb-input");
+    input.rows = 1;
+    const rawValue = Array.isArray(draft.value) ? draft.value.join(", ") : (draft.value || "");
+    input.value = field.id === "rule_id" ? displayRuleItems(rawValue) : rawValue;
+    fitFilterValue(input);
     if (draft.op === "in") {
       input.placeholder = "a, b";
     }
     input.addEventListener("input", () => {
-      draft.value = input.value;
+      fitFilterValue(input);
+      positionFilterBarPop();
+      draft.value = field.id === "rule_id" ? ruleValueFromInput(input.value) : input.value;
+      if (draft.op === "~=") {
+        paintSuggestMatches(draft);
+      }
     });
     fieldWrap.append(input);
     valueSlot.append(fieldWrap);
+    if (draft.op === "~=") {
+      patternInput = input;
+    }
     if (field.kind === "raw" && draft.op === "contains") {
       const hex = filterBarNode("label", "ptaf-fb-check");
       const checkbox = document.createElement("input");
@@ -1430,21 +2248,32 @@ function fillPipePop(anchor) {
       valueSlot.append(hex);
     }
   }
-  pop.append(valueSlot);
+  if (valueSlot.childNodes.length) {
+    pop.append(valueSlot);
+  }
   attachSuggestions(anchor, field, draft);
+  pop.classList.toggle("has-regex", Boolean(patternInput));
+  if (patternInput && typeof ptafReBind === "function") {
+    const box = filterBarNode("div", "ptaf-fb-regex");
+    const suggest = pop.querySelector(".ptaf-fb-suggest");
+    if (suggest) {
+      suggest.after(box);
+    } else {
+      valueSlot.after(box);
+    }
+    pop.ptafReStop = ptafReBind(box, patternInput, {
+      sample: copy.check,
+      placeholder: copy.sample,
+      previous: copy.previous,
+      next: copy.nextMatch,
+      match: copy.match,
+      of: copy.of,
+    });
+  }
 
   if (field.hint && draft.op === "~=") {
     pop.append(filterBarNode("p", "ptaf-fb-hint", copy.hint));
   }
-  const exclude = filterBarNode("label", "ptaf-fb-check");
-  const notBox = document.createElement("input");
-  notBox.type = "checkbox";
-  notBox.checked = Boolean(draft.not);
-  notBox.addEventListener("change", () => {
-    draft.not = notBox.checked;
-  });
-  exclude.append(notBox, filterBarNode("span", "", copy.not));
-  pop.append(exclude);
   const error = filterBarNode("p", "ptaf-fb-error");
   error.hidden = true;
   pop.append(error);
@@ -1474,11 +2303,12 @@ function fillPipePop(anchor) {
     if (pipe.op === "in" && !Array.isArray(pipe.value)) {
       pipe.value = String(pipe.value).split(",").map((item) => item.trim()).filter(Boolean);
     }
+    const produced = splitRuleIdPipe(pipe);
     const index = filterBarModel.pipes.findIndex((item) => item.id === pipe.id);
     if (index >= 0) {
-      filterBarModel.pipes[index] = pipe;
+      filterBarModel.pipes.splice(index, 1, ...produced);
     } else {
-      filterBarModel.pipes.push(pipe);
+      filterBarModel.pipes.push(...produced);
     }
     closeFilterPop();
     commitFilterBar();
@@ -1486,7 +2316,8 @@ function fillPipePop(anchor) {
   actions.append(cancel, apply);
   pop.append(actions);
   openFilterPop(anchor);
-  const focusTarget = pop.querySelector("input, select");
+  const focusTarget = pop.querySelector(".ptaf-fb-value textarea, .ptaf-fb-value input, .ptaf-fb-checks input")
+    || pop.querySelector("textarea, input:not([type=checkbox]), select");
   if (focusTarget) {
     focusTarget.focus();
   }
@@ -1511,6 +2342,8 @@ function fillFilterMenu(anchor) {
   const language = filterBarLang();
   const copy = COPY[language];
   const pop = filterBarTheme.querySelector(".ptaf-fb-pop");
+  stopFilterRegex(pop);
+  pop.classList.remove("has-regex");
   pop.replaceChildren();
   const search = filterBarNode("input", "ptaf-fb-input ptaf-fb-menu-search");
   search.placeholder = copy.menuSearch;
@@ -1532,13 +2365,13 @@ function fillFilterMenu(anchor) {
     const needle = String(query || "").trim().toLowerCase();
     list.replaceChildren();
     FILTER_GROUPS.forEach((group) => {
-      const fields = FILTER_FIELDS.filter((field) => field.group === group.id && (!needle || field[language].toLowerCase().includes(needle) || field.id.includes(needle)));
+      const fields = FILTER_FIELDS.filter((field) => field.group === group.id && (!needle || field[language].toLowerCase().includes(needle) || field.id.includes(needle) || (field.variable && field.variable.toLowerCase().includes(needle))));
       if (!fields.length) {
         return;
       }
       list.append(filterBarNode("div", "ptaf-fb-group", group[language]));
       fields.forEach((field) => {
-        const button = filterBarNode("button", "ptaf-fb-option", field[language]);
+        const button = filterBarNode("button", "ptaf-fb-option", fieldTitle(field, language));
         button.type = "button";
         button.addEventListener("click", () => {
           filterBarDraft = {
@@ -1614,6 +2447,7 @@ function renderFilterBar() {
     pipes.append(renderRawChip(copy));
   }
   filterBarModel.pipes.forEach((pipe) => pipes.append(renderPipeChip(pipe, language)));
+  ensureRuleNames();
 }
 
 function renderRawChip(copy) {
@@ -1631,22 +2465,31 @@ function renderRawChip(copy) {
 
 function renderPipeChip(pipe, language) {
   const parts = chipParts(pipe, language);
-  const chip = filterBarNode("button", "ptaf-fb-chip");
-  chip.type = "button";
+  const chip = filterBarNode("div", "ptaf-fb-chip");
+  chip.tabIndex = 0;
+  chip.setAttribute("role", "button");
   chip.append(filterBarNode("span", "ptaf-fb-chip-name", parts.name));
   if (parts.op) {
     chip.append(filterBarNode("span", "ptaf-fb-chip-op", parts.op));
   }
   if (parts.value) {
     const value = filterBarNode("span", "ptaf-fb-chip-value", parts.value);
-    value.title = parts.value;
+    value.title = parts.title || parts.value;
     chip.append(value);
   }
+  const open = () => openPipeEditor(pipe, chip);
   chip.addEventListener("click", (event) => {
     if (event.target.closest && event.target.closest(".ptaf-fb-chip-x")) {
       return;
     }
-    openPipeEditor(pipe, chip);
+    open();
+  });
+  chip.addEventListener("keydown", (event) => {
+    if (event.target !== chip || (event.key !== "Enter" && event.key !== " ")) {
+      return;
+    }
+    event.preventDefault();
+    open();
   });
   chip.append(removeChipButton(() => {
     filterBarModel.pipes = filterBarModel.pipes.filter((item) => item.id !== pipe.id);
@@ -1656,32 +2499,41 @@ function renderPipeChip(pipe, language) {
 }
 
 function removeChipButton(onClick) {
-  const button = filterBarNode("span", "ptaf-fb-chip-x");
-  button.tabIndex = 0;
-  button.setAttribute("role", "button");
+  const button = filterBarNode("button", "ptaf-fb-chip-x");
+  button.type = "button";
   button.append(filterBarIcon("x"));
+  button.addEventListener("pointerdown", (event) => {
+    filterBarDebug("крестик нажат");
+    event.stopPropagation();
+  });
   button.addEventListener("click", (event) => {
+    event.preventDefault();
     event.stopPropagation();
     onClick();
-  });
-  button.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onClick();
-    }
   });
   return button;
 }
 
 function commitFilterBar() {
   const text = compileModel(filterBarModel);
-  filterBarCompiled = text;
+  const previous = readEditorText();
+  filterBarDebug("условия " + filterBarModel.pipes.length + " было «" + filterBarClip(previous) + "» станет «" + filterBarClip(text) + "»");
   filterBarSuspend = true;
-  const wrote = text === readEditorText() || writeFilter(text);
+  const wrote = previous === text || writeFilter(text);
+  if (wrote) {
+    filterBarCompiled = text;
+    filterBarStale = previous === text ? null : previous;
+    filterBarDebug(previous === text ? "строка не изменилась" : "запись принята");
+  } else {
+    filterBarStale = null;
+    filterBarModel = parseModel(previous);
+    filterBarCompiled = previous;
+    filterBarDebug("запись не прошла, условие возвращено");
+  }
   renderFilterBar();
   setTimeout(() => {
     filterBarSuspend = false;
-  }, 400);
+  }, 800);
   if (!wrote && typeof showToast === "function") {
     showToast(filterBarText().failed);
   }
@@ -1692,9 +2544,11 @@ function syncFilterBarFromEditor() {
     return;
   }
   const text = readEditorText();
-  if (text === filterBarCompiled) {
+  if (text === filterBarCompiled || (filterBarMode === "graph" && text === filterBarStale)) {
     return;
   }
+  filterBarDebug("редактор вернул условие «" + filterBarClip(text) + "»");
+  filterBarStale = null;
   filterBarModel = parseModel(text);
   filterBarCompiled = text;
   closeFilterPop();
@@ -1791,6 +2645,10 @@ function buildFilterBar() {
   const stack = filterBarNode("div", "ptaf-fb-stack");
   stack.append(switcher, bar);
   filterBarTheme.append(stack, pop);
+  filterBarDebug("окно отладки 1.0.238. Нажмите крестик у условия.");
+  filterBarDebug(document.documentElement && document.documentElement.dataset.ptafFilterPage === "1"
+    ? "скрипт фильтра на странице"
+    : "скрипт фильтра на странице не найден");
   renderFilterBar();
   syncNativeFilter();
 }
@@ -1902,8 +2760,9 @@ function bootFilterBar() {
   if (!document.body || !filterBarAlive() || !chrome.storage || !chrome.storage.local) {
     return;
   }
-  chrome.storage.local.get({ filterBar: false, filterBarMode: "text" }, (items) => {
+  chrome.storage.local.get({ filterBar: false, filterBarMode: "text", filterBarDebug: false }, (items) => {
     filterBarMode = items && items.filterBarMode === "graph" ? "graph" : "text";
+    filterBarDebugEnabled = Boolean(items && items.filterBarDebug);
     applyFilterBarSetting(items && items.filterBar);
   });
   if (chrome.storage.onChanged) {
@@ -1916,6 +2775,9 @@ function bootFilterBar() {
       }
       if (changes.filterBar) {
         applyFilterBarSetting(changes.filterBar.newValue);
+      }
+      if (changes.filterBarDebug) {
+        applyFilterBarDebug(changes.filterBarDebug.newValue);
       }
     });
   }

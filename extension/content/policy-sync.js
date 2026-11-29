@@ -1,4 +1,5 @@
 const POLICY_SYNC_ID = "ptaf-policy-sync";
+const POLICY_SYNC_FEATURES = "/config/features";
 const POLICY_SYNC_STATUSES = "/config/ptaf_installations/actions/statuses";
 const POLICY_SYNC_SEND = "/config/ptaf_installations/actions/sync";
 const POLICY_SYNC_PODS = "/config/configuration_statuses/last";
@@ -34,6 +35,46 @@ let policySyncPollLeft = 0;
 let policySyncRefreshTimer = 0;
 let policySyncFetchToken = 0;
 let policySyncUnavailable = false;
+let policySyncUnified = null;
+let policySyncUnifiedTask = null;
+let policySyncUnifiedGen = 0;
+
+function policySyncUnifiedEnabled() {
+  if (policySyncUnified !== null) {
+    return Promise.resolve(policySyncUnified);
+  }
+  if (!policySyncUnifiedTask) {
+    const gen = policySyncUnifiedGen;
+    policySyncUnifiedTask = api(POLICY_SYNC_FEATURES).then((body) => {
+      const enabled = Boolean(body && body.feature_multi_dc_enabled);
+      if (gen !== policySyncUnifiedGen) {
+        return policySyncUnifiedEnabled();
+      }
+      policySyncUnified = enabled;
+      return enabled;
+    }).catch(() => {
+      if (gen !== policySyncUnifiedGen) {
+        return policySyncUnifiedEnabled();
+      }
+      policySyncUnified = false;
+      return false;
+    });
+  }
+  return policySyncUnifiedTask;
+}
+
+function policySyncStopPolling() {
+  policySyncUnavailable = true;
+  policySyncItems = [];
+  policySyncPods = {};
+  policySyncLocalPods = null;
+  policySyncSchedule = null;
+  if (policySyncRefreshTimer) {
+    clearInterval(policySyncRefreshTimer);
+    policySyncRefreshTimer = 0;
+  }
+  removePolicySyncHost();
+}
 
 function policySyncAlive() {
   try {
@@ -807,6 +848,14 @@ async function refreshPolicySync(force) {
   const token = ++policySyncFetchToken;
   policySyncLoading = true;
   try {
+    const unified = await policySyncUnifiedEnabled();
+    if (token !== policySyncFetchToken || policySyncStopped) {
+      return;
+    }
+    if (!unified) {
+      policySyncStopPolling();
+      return;
+    }
     const body = await api(POLICY_SYNC_STATUSES);
     if (token !== policySyncFetchToken || policySyncStopped) {
       return;
@@ -838,12 +887,7 @@ async function refreshPolicySync(force) {
       return;
     }
     if (error && (error.status === 404 || error.status === 403)) {
-      policySyncUnavailable = true;
-      policySyncItems = [];
-      policySyncPods = {};
-      policySyncLocalPods = null;
-      policySyncSchedule = null;
-      removePolicySyncHost();
+      policySyncStopPolling();
       return;
     }
     policySyncError = error && error.message ? error.message : "Не удалось загрузить статусы";
@@ -1024,6 +1068,9 @@ function watchPolicySync() {
 pluginSetting("policySync", true, (enabled) => {
   policySyncEnabled = enabled;
   policySyncUnavailable = false;
+  policySyncUnified = null;
+  policySyncUnifiedTask = null;
+  policySyncUnifiedGen += 1;
   schedulePolicySync();
 });
 

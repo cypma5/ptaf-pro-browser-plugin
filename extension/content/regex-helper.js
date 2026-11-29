@@ -77,7 +77,11 @@ function ptafReAttach(field, input) {
   theme.classList.add("ptaf-re-root");
   host.ptafReInput = input;
   field.append(host);
+  host.ptafReStop = ptafReBind(theme, input);
+}
 
+function ptafReBind(parent, input, labels) {
+  const copy = labels || {};
   const state = {
     input,
     pattern: null,
@@ -99,6 +103,7 @@ function ptafReAttach(field, input) {
     count: null,
     prev: null,
     next: null,
+    copy,
   };
 
   const rail = document.createElement("div");
@@ -108,13 +113,13 @@ function ptafReAttach(field, input) {
   error.hidden = true;
   const sampleLabel = document.createElement("label");
   sampleLabel.className = "ptaf-re-sample";
-  sampleLabel.append(document.createTextNode("Проверка"));
+  sampleLabel.append(document.createTextNode(copy.sample || "Проверка"));
   const sample = document.createElement("input");
   sample.type = "text";
   sample.spellcheck = false;
   sample.autocomplete = "off";
   sample.autocapitalize = "off";
-  sample.placeholder = "Строка для проверки";
+  sample.placeholder = copy.placeholder || "Строка для проверки";
   sampleLabel.append(sample);
   const preview = document.createElement("div");
   preview.className = "ptaf-re-preview";
@@ -127,14 +132,15 @@ function ptafReAttach(field, input) {
   const prev = document.createElement("button");
   prev.type = "button";
   prev.textContent = "‹";
-  prev.setAttribute("aria-label", "Предыдущее совпадение");
+  prev.setAttribute("aria-label", copy.previous || "Предыдущее совпадение");
   const count = document.createElement("span");
   const next = document.createElement("button");
   next.type = "button";
   next.textContent = "›";
-  next.setAttribute("aria-label", "Следующее совпадение");
+  next.setAttribute("aria-label", copy.next || "Следующее совпадение");
   nav.append(prev, count, next);
-  theme.append(rail, error, sampleLabel, preview, tip, nav);
+  parent.classList.add("ptaf-re-root");
+  parent.append(rail, error, sampleLabel, preview, tip, nav);
 
   state.rail = rail;
   state.sampleLabel = sampleLabel;
@@ -165,7 +171,7 @@ function ptafReAttach(field, input) {
   input.addEventListener("change", onPattern);
   const watch = new MutationObserver(read);
   watch.observe(input, { attributes: true, attributeFilter: ["class", "value"] });
-  host.ptafReStop = () => {
+  const stop = () => {
     watch.disconnect();
     input.removeEventListener("input", onPattern);
     input.removeEventListener("change", onPattern);
@@ -230,6 +236,7 @@ function ptafReAttach(field, input) {
     ptafReSync(state);
   });
   read();
+  return stop;
 }
 
 function ptafReMount(state) {
@@ -340,7 +347,8 @@ function ptafReSync(state) {
     state.nav.hidden = matches.length < 2;
     if (state.count) {
       const shown = matches.length ? Math.min(state.step, matches.length - 1) + 1 : 0;
-      state.count.textContent = matches.length ? `Совпадение ${shown} из ${matches.length}` : "";
+      const copy = state.copy || {};
+      state.count.textContent = matches.length ? `${copy.match || "Совпадение"} ${shown} ${copy.of || "из"} ${matches.length}` : "";
     }
     if (state.prev) {
       state.prev.disabled = state.step <= 0;
