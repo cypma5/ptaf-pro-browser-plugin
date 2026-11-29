@@ -188,7 +188,7 @@ function surfaceLuminance() {
       return direct;
     }
   }
-  const skip = new Set([BUTTON_ID, DIALOG_ID, TOAST_ID, "ptaf-traffic-open", "ptaf-traffic-dialog", "ptaf-compare-open", "ptaf-compare-dialog", "ptaf-exclusions-open", "ptaf-exclusions-panel", "ptaf-transfer-bar", "ptaf-transfer-download", "ptaf-transfer-dialog", "ptaf-event-view", "ptaf-decode-pop", "ptaf-dash-view", "ptaf-dash-submenu", "ptaf-rule-select-bar", "ptaf-rule-select-dialog", "ptaf-filter-bar", "ptaf-policy-sync", "ptaf-rule-builder"]);
+  const skip = new Set([BUTTON_ID, DIALOG_ID, TOAST_ID, "ptaf-traffic-open", "ptaf-traffic-dialog", "ptaf-compare-open", "ptaf-compare-dialog", "ptaf-exclusions-open", "ptaf-exclusions-panel", "ptaf-transfer-bar", "ptaf-transfer-download", "ptaf-transfer-dialog", "ptaf-event-view", "ptaf-decode-pop", "ptaf-decode-body", "ptaf-dash-view", "ptaf-dash-submenu", "ptaf-rule-select-bar", "ptaf-rule-select-dialog", "ptaf-filter-bar", "ptaf-policy-sync", "ptaf-rule-builder"]);
   let node = document.elementFromPoint(
     Math.max(0, Math.floor(window.innerWidth / 2)),
     Math.max(0, Math.floor(window.innerHeight / 2))
@@ -223,7 +223,7 @@ function pageTheme() {
 
 function syncTheme() {
   const theme = pageTheme();
-  for (const id of [BUTTON_ID, DIALOG_ID, TOAST_ID, "ptaf-compare-open", "ptaf-compare-dialog", "ptaf-exclusions-open", "ptaf-exclusions-panel", "ptaf-transfer-bar", "ptaf-transfer-download", "ptaf-transfer-dialog", "ptaf-event-view", "ptaf-decode-pop", "ptaf-dash-view", "ptaf-dash-submenu", "ptaf-rule-select-bar", "ptaf-rule-select-dialog", "ptaf-filter-bar", "ptaf-policy-sync", "ptaf-rule-builder"]) {
+  for (const id of [BUTTON_ID, DIALOG_ID, TOAST_ID, "ptaf-compare-open", "ptaf-compare-dialog", "ptaf-exclusions-open", "ptaf-exclusions-panel", "ptaf-transfer-bar", "ptaf-transfer-download", "ptaf-transfer-dialog", "ptaf-event-view", "ptaf-decode-pop", "ptaf-decode-body", "ptaf-dash-view", "ptaf-dash-submenu", "ptaf-rule-select-bar", "ptaf-rule-select-dialog", "ptaf-filter-bar", "ptaf-policy-sync", "ptaf-rule-builder"]) {
     const node = document.getElementById(id);
     const root = node && node.shadowRoot && node.shadowRoot.querySelector(".ptaf-theme");
     if (root) {
@@ -275,7 +275,7 @@ function stopExtension() {
   if (typeof stopRegexHelp === "function") {
     stopRegexHelp();
   }
-  for (const id of [BUTTON_ID, DIALOG_ID, TOAST_ID, "ptaf-compare-open", "ptaf-compare-dialog", "ptaf-exclusions-open", "ptaf-exclusions-panel", "ptaf-transfer-bar", "ptaf-transfer-download", "ptaf-transfer-dialog", "ptaf-event-view", "ptaf-decode-pop", "ptaf-decode-style", "ptaf-dash-view", "ptaf-dash-submenu", "ptaf-rule-select-bar", "ptaf-rule-select-dialog", "ptaf-filter-bar", "ptaf-policy-sync", "ptaf-rule-builder"]) {
+  for (const id of [BUTTON_ID, DIALOG_ID, TOAST_ID, "ptaf-compare-open", "ptaf-compare-dialog", "ptaf-exclusions-open", "ptaf-exclusions-panel", "ptaf-transfer-bar", "ptaf-transfer-download", "ptaf-transfer-dialog", "ptaf-event-view", "ptaf-decode-pop", "ptaf-decode-body", "ptaf-decode-style", "ptaf-dash-view", "ptaf-dash-submenu", "ptaf-rule-select-bar", "ptaf-rule-select-dialog", "ptaf-filter-bar", "ptaf-policy-sync", "ptaf-rule-builder"]) {
     const node = document.getElementById(id);
     if (node) {
       node.remove();

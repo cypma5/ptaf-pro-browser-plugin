@@ -5,6 +5,8 @@ const EVENT_IMPORT_LABEL = "Просмотр JSON";
 const EVENT_VIEW_ID = "ptaf-event-view";
 const DECODE_ID = "ptaf-decode-pop";
 const DECODE_STYLE_ID = "ptaf-decode-style";
+const DECODE_BODY_ID = "ptaf-decode-body";
+const DECODE_BODY_LABEL = "Дополнительное декодирование тела запроса";
 const EVENT_FORMAT = "ptaf-security-event";
 const EVENT_FORMAT_VERSION = 1;
 const EVENT_UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -65,12 +67,15 @@ let eventResourceObserver = null;
 let eventDownloading = false;
 let eventStopped = false;
 let eventExperimental = false;
+let decodeJsonVisualEnabled = false;
 let decodeOrigin = "";
 let decodeRange = null;
 let decodeChain = [];
+let decodeResultText = "";
 let decodeWatching = false;
 let decodePointerInSource = false;
 let decodeInteracting = false;
+let decodeBodyClick = false;
 
 function eventContextAlive() {
   try {
@@ -101,7 +106,7 @@ function stopEvents() {
   if (typeof stopFilterBar === "function") {
     stopFilterBar();
   }
-  for (const id of [EVENT_DOWNLOAD_ID, EVENT_IMPORT_ID, EVENT_VIEW_ID]) {
+  for (const id of [EVENT_DOWNLOAD_ID, EVENT_IMPORT_ID, EVENT_VIEW_ID, DECODE_BODY_ID]) {
     const node = document.getElementById(id);
     if (node) {
       node.remove();
@@ -908,6 +913,678 @@ function setPlainText(node, value) {
   node.replaceChildren(created);
 }
 
+function xmlAppendText(node, text) {
+  if (!text) {
+    return;
+  }
+  const created = document.createTextNode(text);
+  if (created && created.nodeType === Node.TEXT_NODE) {
+    node.append(created);
+  }
+}
+
+function xmlAppendSpan(node, className, text) {
+  if (!text) {
+    return;
+  }
+  const span = document.createElement("span");
+  span.className = className;
+  const created = document.createTextNode(text);
+  if (!created || created.nodeType !== Node.TEXT_NODE) {
+    return;
+  }
+  span.append(created);
+  node.append(span);
+}
+
+function renderPrettyXmlLine(line) {
+  const row = document.createElement("span");
+  row.className = "ptaf-xml-line";
+  const indent = line.match(/^\s*/);
+  const lead = indent ? indent[0] : "";
+  const body = line.slice(lead.length);
+  xmlAppendText(row, lead);
+  if (!body) {
+    return row;
+  }
+  if (!body.startsWith("<") || !body.endsWith(">")) {
+    xmlAppendText(row, body);
+    return row;
+  }
+  const opener = body.startsWith("</") ? "</" : "<";
+  const closer = body.endsWith("/>") ? "/>" : ">";
+  const inner = body.slice(opener.length, body.length - closer.length);
+  xmlAppendSpan(row, "ptaf-xml-bracket", opener);
+  if (body.startsWith("<!--") || body.startsWith("<![CDATA[") || body.startsWith("<?") || body.startsWith("<!")) {
+    xmlAppendSpan(row, "ptaf-xml-meta", inner);
+    xmlAppendSpan(row, "ptaf-xml-bracket", closer);
+    return row;
+  }
+  const parts = inner.match(/^([^\s/>]+)([\s\S]*)$/);
+  if (!parts) {
+    xmlAppendText(row, inner);
+    xmlAppendSpan(row, "ptaf-xml-bracket", closer);
+    return row;
+  }
+  xmlAppendSpan(row, "ptaf-xml-name", parts[1]);
+  let rest = parts[2] || "";
+  while (rest) {
+    const gap = rest.match(/^\s+/);
+    if (gap) {
+      xmlAppendText(row, gap[0]);
+      rest = rest.slice(gap[0].length);
+      continue;
+    }
+    const attr = rest.match(/^([^\s=/>]+)(\s*=\s*)("[^"]*"|'[^']*')?/);
+    if (!attr) {
+      xmlAppendText(row, rest);
+      break;
+    }
+    xmlAppendSpan(row, "ptaf-xml-attr-name", attr[1]);
+    xmlAppendText(row, attr[2] || "");
+    if (attr[3]) {
+      xmlAppendSpan(row, "ptaf-xml-attr-value", attr[3]);
+    }
+    rest = rest.slice(attr[0].length);
+  }
+  xmlAppendSpan(row, "ptaf-xml-bracket", closer);
+  return row;
+}
+
+function renderPrettyXml(node, value) {
+  const lines = String(value || "").split("\n");
+  const fragment = document.createDocumentFragment();
+  lines.forEach((line, index) => {
+    fragment.append(renderPrettyXmlLine(line));
+    if (index !== lines.length - 1) {
+      fragment.append(document.createTextNode("\n"));
+    }
+  });
+  node.replaceChildren(fragment);
+}
+
+function renderPrettyJsonLine(line) {
+  const row = document.createElement("span");
+  row.className = "ptaf-json-line";
+  let rest = String(line || "");
+  const indent = rest.match(/^\s+/);
+  if (indent) {
+    xmlAppendText(row, indent[0]);
+    rest = rest.slice(indent[0].length);
+  }
+  while (rest) {
+    if (rest.startsWith("\"")) {
+      const match = rest.match(/^"(?:\\.|[^"\\])*"(?=\s*:)?/);
+      if (match) {
+        const after = rest.slice(match[0].length);
+        const className = /^\s*:/.test(after) ? "ptaf-json-key" : "ptaf-json-string";
+        xmlAppendSpan(row, className, match[0]);
+        rest = after;
+        continue;
+      }
+    }
+    const literal = rest.match(/^(true|false|null)(?=[\s,\]}]|$)/);
+    if (literal) {
+      xmlAppendSpan(row, "ptaf-json-literal", literal[1]);
+      rest = rest.slice(literal[1].length);
+      continue;
+    }
+    const number = rest.match(/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?=[\s,\]}]|$)/);
+    if (number) {
+      xmlAppendSpan(row, "ptaf-json-number", number[0]);
+      rest = rest.slice(number[0].length);
+      continue;
+    }
+    xmlAppendText(row, rest[0]);
+    rest = rest.slice(1);
+  }
+  return row;
+}
+
+function renderPrettyJson(node, value) {
+  const lines = String(value || "").split("\n");
+  const fragment = document.createDocumentFragment();
+  lines.forEach((line, index) => {
+    fragment.append(renderPrettyJsonLine(line));
+    if (index !== lines.length - 1) {
+      fragment.append(document.createTextNode("\n"));
+    }
+  });
+  node.replaceChildren(fragment);
+}
+
+function prettyJsonInput(value) {
+  let text = cleanDecodeText(value);
+  if ((text.startsWith("\"") && text.endsWith("\"") && text.length > 2) || (text.startsWith("'") && text.endsWith("'") && text.length > 2)) {
+    const inner = text.slice(1, -1).trim();
+    if (inner.startsWith("{") || inner.startsWith("[")) {
+      text = inner;
+    }
+  }
+  return text;
+}
+
+function jsonScalarText(value) {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (value === null) {
+    return "null";
+  }
+  return String(value);
+}
+
+function jsonSoftWrapText(text) {
+  return String(text || "").replace(/([.,;:=/\\|_+-])/g, "$1\u200b");
+}
+
+function jsonShortText(text, limit) {
+  const value = String(text || "");
+  if (value.length <= limit) {
+    return value;
+  }
+  return `${value.slice(0, Math.max(0, limit - 1))}…`;
+}
+
+function jsonTypeShortName(typeValue) {
+  if (typeof typeValue !== "string" || !typeValue.trim()) {
+    return "";
+  }
+  const first = typeValue.split(",")[0].trim();
+  const parts = first.split(".");
+  return parts[parts.length - 1] || first;
+}
+
+function jsonContainerSummary(value) {
+  if (Array.isArray(value)) {
+    return `[${value.length} ${value.length === 1 ? "item" : "items"}]`;
+  }
+  if (value && typeof value === "object") {
+    const count = Object.keys(value).length;
+    return `(${count} ${count === 1 ? "key" : "keys"})`;
+  }
+  return "";
+}
+
+function jsonObjectPreview(value, limit) {
+  if (Array.isArray(value)) {
+    return jsonContainerSummary(value);
+  }
+  if (!value || typeof value !== "object") {
+    return "";
+  }
+  const max = Number.isFinite(limit) ? limit : 3;
+  const parts = [];
+  for (const [key, child] of Object.entries(value)) {
+    if (child && typeof child === "object") {
+      continue;
+    }
+    parts.push(`${key}: ${jsonShortText(jsonScalarText(child), 48)}`);
+    if (parts.length >= max) {
+      break;
+    }
+  }
+  if (!parts.length) {
+    return jsonContainerSummary(value);
+  }
+  return parts.join(" · ");
+}
+
+function jsonGraphTitle(value, fallback) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    if (typeof value.name === "string" && value.name.trim()) {
+      return value.name.trim();
+    }
+    if (typeof value.$type === "string") {
+      const short = jsonTypeShortName(value.$type);
+      if (short) {
+        return short;
+      }
+    }
+    if (typeof value.type === "string") {
+      const short = jsonTypeShortName(value.type);
+      if (short) {
+        return short;
+      }
+    }
+  }
+  return fallback;
+}
+
+function collectJsonGraph(data) {
+  const nodes = [];
+  const links = [];
+  const maxNodes = 200;
+  const truncated = () => nodes.length >= maxNodes;
+
+  const addObjectNode = (value, title, path, depth) => {
+    if (truncated()) {
+      return null;
+    }
+    const id = `n${nodes.length}`;
+    const fields = [];
+    const node = {
+      id,
+      title,
+      path,
+      depth,
+      tone: nodes.length % 6,
+      kind: "object",
+      summary: "",
+      fields,
+    };
+    nodes.push(node);
+    Object.entries(value).forEach(([key, child]) => {
+      const childPath = path ? `${path}.${key}` : key;
+      if (Array.isArray(child)) {
+        const childIds = [];
+        child.forEach((item, index) => {
+          if (truncated()) {
+            return;
+          }
+          const itemPath = `${childPath}[${index}]`;
+          if (item && typeof item === "object" && !Array.isArray(item)) {
+            const childId = addObjectNode(item, jsonGraphTitle(item, `${key}[${index}]`), itemPath, depth + 1);
+            if (childId) {
+              links.push({ from: id, to: childId, key });
+              childIds.push(childId);
+            }
+            return;
+          }
+          if (Array.isArray(item)) {
+            const childId = addArrayNode(item, `${key}[${index}]`, itemPath, depth + 1);
+            if (childId) {
+              links.push({ from: id, to: childId, key });
+              childIds.push(childId);
+            }
+          }
+        });
+        const childTitle = childIds.length
+          ? `${key} → ${childIds.length} ${childIds.length === 1 ? "node" : "nodes"}`
+          : jsonContainerSummary(child);
+        fields.push({
+          key,
+          kind: "array",
+          text: jsonObjectPreview(child),
+          linkText: childTitle,
+          childId: childIds[0] || null,
+          path: childPath,
+        });
+        return;
+      }
+      if (child && typeof child === "object") {
+        const childTitle = jsonGraphTitle(child, key);
+        const childId = addObjectNode(child, childTitle, childPath, depth + 1);
+        if (childId) {
+          links.push({ from: id, to: childId, key });
+        }
+        fields.push({
+          key,
+          kind: "object",
+          text: jsonObjectPreview(child),
+          linkText: `→ ${childTitle}`,
+          childId,
+          path: childPath,
+        });
+        return;
+      }
+      fields.push({
+        key,
+        kind: child === null ? "null" : typeof child,
+        text: jsonScalarText(child),
+        linkText: "",
+        childId: null,
+        path: childPath,
+      });
+    });
+    return id;
+  };
+
+  const addArrayNode = (value, title, path, depth) => {
+    if (truncated()) {
+      return null;
+    }
+    const id = `n${nodes.length}`;
+    const fields = [];
+    const node = {
+      id,
+      title,
+      path,
+      depth,
+      tone: nodes.length % 6,
+      kind: "array",
+      summary: jsonContainerSummary(value),
+      fields,
+    };
+    nodes.push(node);
+    value.forEach((item, index) => {
+      if (truncated()) {
+        return;
+      }
+      const key = String(index);
+      const itemPath = `${path}[${index}]`;
+      if (item && typeof item === "object" && !Array.isArray(item)) {
+        const childTitle = jsonGraphTitle(item, `${title}[${index}]`);
+        const childId = addObjectNode(item, childTitle, itemPath, depth + 1);
+        if (childId) {
+          links.push({ from: id, to: childId, key });
+        }
+        fields.push({
+          key,
+          kind: "object",
+          text: jsonObjectPreview(item),
+          linkText: `→ ${childTitle}`,
+          childId,
+          path: itemPath,
+        });
+        return;
+      }
+      if (Array.isArray(item)) {
+        const childId = addArrayNode(item, `${title}[${index}]`, itemPath, depth + 1);
+        if (childId) {
+          links.push({ from: id, to: childId, key });
+        }
+        fields.push({
+          key,
+          kind: "array",
+          text: jsonObjectPreview(item),
+          linkText: `→ ${title}[${index}]`,
+          childId,
+          path: itemPath,
+        });
+        return;
+      }
+      fields.push({
+        key,
+        kind: item === null ? "null" : typeof item,
+        text: jsonScalarText(item),
+        linkText: "",
+        childId: null,
+        path: itemPath,
+      });
+    });
+    return id;
+  };
+
+  if (Array.isArray(data)) {
+    addArrayNode(data, "root", "root", 0);
+  } else if (data && typeof data === "object") {
+    const keys = Object.keys(data);
+    const title = keys.length === 1 ? keys[0] : jsonGraphTitle(data, "root");
+    addObjectNode(data, title, "", 0);
+  } else {
+    nodes.push({
+      id: "n0",
+      title: "value",
+      path: "",
+      depth: 0,
+      tone: 0,
+      kind: "value",
+      summary: "",
+      fields: [{ key: "value", kind: data === null ? "null" : typeof data, text: jsonScalarText(data), childId: null, path: "value" }],
+    });
+  }
+  return { nodes, links, truncated: truncated() };
+}
+
+function jsonGraphPortId(nodeId, key) {
+  return `${nodeId}:${key}`;
+}
+
+function renderJsonGraphNode(model) {
+  const card = document.createElement("div");
+  card.className = "ptaf-jsonviz-node";
+  card.dataset.nodeId = model.id;
+  card.dataset.tone = String(model.tone);
+  card.dataset.kind = model.kind;
+  card.dataset.search = `${model.title} ${model.path} ${model.fields.map((field) => `${field.key} ${field.text} ${field.linkText || ""}`).join(" ")}`.toLowerCase();
+
+  const title = document.createElement("div");
+  title.className = "ptaf-jsonviz-title";
+  xmlAppendText(title, model.title);
+  card.append(title);
+
+  if (model.path) {
+    const path = document.createElement("div");
+    path.className = "ptaf-jsonviz-path";
+    xmlAppendText(path, model.path);
+    card.append(path);
+  }
+
+  if (model.summary && model.kind === "array") {
+    const summary = document.createElement("div");
+    summary.className = "ptaf-jsonviz-summary";
+    xmlAppendText(summary, model.summary);
+    card.append(summary);
+  }
+
+  const body = document.createElement("div");
+  body.className = "ptaf-jsonviz-fields";
+  model.fields.forEach((field) => {
+    const row = document.createElement("div");
+    row.className = "ptaf-jsonviz-field";
+    row.dataset.kind = field.kind;
+    if (field.childId) {
+      row.dataset.port = jsonGraphPortId(model.id, field.key);
+      row.classList.add("is-link");
+    }
+    const key = document.createElement("span");
+    key.className = "ptaf-jsonviz-field-key";
+    xmlAppendText(key, field.key);
+    row.append(key);
+    if (field.childId) {
+      const link = document.createElement("span");
+      link.className = "ptaf-jsonviz-field-value";
+      xmlAppendText(link, field.linkText || field.text || "→");
+      row.append(link);
+      if (field.text && field.text !== field.linkText) {
+        const preview = document.createElement("span");
+        preview.className = "ptaf-jsonviz-field-preview";
+        xmlAppendText(preview, field.text);
+        row.append(preview);
+      }
+    } else {
+      const value = document.createElement("span");
+      value.className = "ptaf-jsonviz-field-value";
+      if (field.text) {
+        value.title = field.text;
+      }
+      xmlAppendText(value, jsonSoftWrapText(field.text));
+      row.append(value);
+    }
+    body.append(row);
+  });
+  if (!model.fields.length) {
+    const empty = document.createElement("div");
+    empty.className = "ptaf-jsonviz-empty";
+    xmlAppendText(empty, model.kind === "array" ? "empty array" : "empty object");
+    body.append(empty);
+  }
+  card.append(body);
+  return card;
+}
+
+function drawJsonGraphLinks(canvas, svg, links) {
+  while (svg.firstChild) {
+    svg.removeChild(svg.firstChild);
+  }
+  const canvasRect = canvas.getBoundingClientRect();
+  const width = Math.max(canvas.scrollWidth, canvas.clientWidth, 1);
+  const height = Math.max(canvas.scrollHeight, canvas.clientHeight, 1);
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(height));
+  links.forEach((link) => {
+    const from = canvas.querySelector(`[data-port="${jsonGraphPortId(link.from, link.key)}"]`);
+    const to = canvas.querySelector(`[data-node-id="${link.to}"]`);
+    if (!from || !to) {
+      return;
+    }
+    const fromRect = from.getBoundingClientRect();
+    const toRect = to.getBoundingClientRect();
+    const x1 = fromRect.right - canvasRect.left + canvas.scrollLeft;
+    const y1 = fromRect.top + fromRect.height / 2 - canvasRect.top + canvas.scrollTop;
+    const x2 = toRect.left - canvasRect.left + canvas.scrollLeft;
+    const y2 = toRect.top + toRect.height / 2 - canvasRect.top + canvas.scrollTop;
+    const mid = (x1 + x2) / 2;
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`);
+    path.setAttribute("class", "ptaf-jsonviz-edge");
+    svg.append(path);
+  });
+}
+
+function bindJsonGraphSearch(root, canvas) {
+  const input = root.querySelector(".ptaf-jsonviz-search-input");
+  const count = root.querySelector(".ptaf-jsonviz-search-count");
+  if (!input || !count) {
+    return;
+  }
+  const apply = () => {
+    const query = String(input.value || "").trim().toLowerCase();
+    const cards = [...canvas.querySelectorAll(".ptaf-jsonviz-node")];
+    let matches = 0;
+    let first = null;
+    cards.forEach((card) => {
+      const hay = card.dataset.search || "";
+      const ok = !query || hay.includes(query);
+      card.classList.toggle("is-dimmed", Boolean(query) && !ok);
+      card.classList.toggle("is-match", Boolean(query) && ok);
+      if (ok && query) {
+        matches += 1;
+        if (!first) {
+          first = card;
+        }
+      }
+    });
+    count.textContent = query ? `${matches} / ${cards.length}` : `${cards.length}`;
+    if (first) {
+      first.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  };
+  input.addEventListener("input", apply);
+  apply();
+}
+
+function renderJsonVisual(node, value) {
+  let data = null;
+  try {
+    data = JSON.parse(prettyJsonInput(value));
+  } catch (error) {
+    throw new Error("Выделенный текст не является JSON.");
+  }
+  const graph = collectJsonGraph(data);
+  const wrap = document.createElement("div");
+  wrap.className = "ptaf-jsonviz";
+
+  const canvas = document.createElement("div");
+  canvas.className = "ptaf-jsonviz-canvas";
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("ptaf-jsonviz-edges");
+  svg.setAttribute("aria-hidden", "true");
+  canvas.append(svg);
+
+  const columns = document.createElement("div");
+  columns.className = "ptaf-jsonviz-columns";
+  const byDepth = new Map();
+  graph.nodes.forEach((model) => {
+    if (!byDepth.has(model.depth)) {
+      byDepth.set(model.depth, []);
+    }
+    byDepth.get(model.depth).push(model);
+  });
+  [...byDepth.keys()].sort((a, b) => a - b).forEach((depth) => {
+    const column = document.createElement("div");
+    column.className = "ptaf-jsonviz-column";
+    byDepth.get(depth).forEach((model) => {
+      column.append(renderJsonGraphNode(model));
+    });
+    columns.append(column);
+  });
+  canvas.append(columns);
+  wrap.append(canvas);
+
+  const search = document.createElement("div");
+  search.className = "ptaf-jsonviz-search";
+  const label = document.createElement("label");
+  label.className = "ptaf-jsonviz-search-label";
+  xmlAppendText(label, "Search Node");
+  const input = document.createElement("input");
+  input.type = "search";
+  input.className = "ptaf-jsonviz-search-input";
+  input.placeholder = "имя, путь или значение";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  const count = document.createElement("span");
+  count.className = "ptaf-jsonviz-search-count";
+  search.append(label, input, count);
+  wrap.append(search);
+
+  if (graph.truncated) {
+    const note = document.createElement("div");
+    note.className = "ptaf-jsonviz-note";
+    xmlAppendText(note, "Показаны первые 200 узлов.");
+    wrap.append(note);
+  }
+
+  node.replaceChildren(wrap);
+  bindJsonGraphSearch(wrap, canvas);
+  const redraw = () => drawJsonGraphLinks(canvas, svg, graph.links);
+  window.requestAnimationFrame(() => {
+    redraw();
+    window.requestAnimationFrame(redraw);
+  });
+  canvas.addEventListener("scroll", redraw);
+}
+
+function renderDecodeOutput(node, value, kind) {
+  if (kind === "json") {
+    renderPrettyJson(node, value);
+    return;
+  }
+  if (kind === "xml") {
+    renderPrettyXml(node, value);
+    return;
+  }
+  setPlainText(node, value);
+}
+
+function decodeViews(host) {
+  const root = host && host.shadowRoot;
+  if (!root) {
+    return null;
+  }
+  return {
+    views: root.querySelector(".ptaf-decode-views"),
+    out: root.querySelector(".ptaf-decode-out"),
+    viz: root.querySelector(".ptaf-decode-viz"),
+  };
+}
+
+function clearDecodeViz(host) {
+  const parts = decodeViews(host);
+  if (!parts || !parts.viz) {
+    return;
+  }
+  parts.viz.hidden = true;
+  parts.viz.replaceChildren();
+  if (parts.views) {
+    parts.views.classList.remove("is-split");
+  }
+}
+
+function showDecodeJsonViz(host, jsonText) {
+  const parts = decodeViews(host);
+  if (!parts || !parts.out || !parts.viz || !parts.views) {
+    return;
+  }
+  renderPrettyJson(parts.out, jsonText);
+  parts.out.hidden = false;
+  renderJsonVisual(parts.viz, jsonText);
+  parts.viz.hidden = false;
+  parts.views.classList.add("is-split");
+}
+
 function protectPlainNode(node) {
   node.setAttribute("contenteditable", "false");
   node.spellcheck = false;
@@ -1196,6 +1873,221 @@ function placeEventDownload() {
   });
   if (place.before && place.before.parentElement === place.slot) {
     place.slot.insertBefore(button, place.before);
+  } else {
+    place.slot.append(button);
+  }
+}
+
+function elementPlainDecodeText(el) {
+  if (!el || typeof document.createRange !== "function") {
+    return cleanDecodeText(el && el.textContent);
+  }
+  const range = document.createRange();
+  try {
+    range.selectNodeContents(el);
+  } catch (error) {
+    return cleanDecodeText(el.textContent);
+  }
+  return cleanDecodeText(decodeRangeText(range));
+}
+
+function linePlainDecodeText(line) {
+  if (!line || typeof document.createRange !== "function") {
+    return String((line && line.textContent) || "").replace(/\u00a0/g, " ").replace(/[\u200b\u200c\u200d\ufeff]/g, "").replace(/\s+$/g, "");
+  }
+  const range = document.createRange();
+  try {
+    range.selectNodeContents(line);
+  } catch (error) {
+    return String(line.textContent || "").replace(/\u00a0/g, " ").replace(/[\u200b\u200c\u200d\ufeff]/g, "").replace(/\s+$/g, "");
+  }
+  return String(decodeRangeText(range) || "").replace(/\u00a0/g, " ").replace(/[\u200b\u200c\u200d\ufeff]/g, "").replace(/\s+$/g, "");
+}
+
+function rawRequestHost() {
+  const view = document.getElementById(EVENT_VIEW_ID);
+  if (view && view.shadowRoot) {
+    const tabs = [...view.shadowRoot.querySelectorAll(".ptaf-event-tab")];
+    const panels = [...view.shadowRoot.querySelectorAll(".ptaf-event-panel")];
+    const index = tabs.findIndex((tab) => tab.getAttribute("aria-selected") === "true");
+    const label = index >= 0 ? String(tabs[index].textContent || "") : "";
+    if (/запрос/i.test(label) && panels[index]) {
+      const raw = panels[index].querySelector(".ptaf-event-raw");
+      if (raw) {
+        return { kind: "raw", el: raw };
+      }
+    }
+  }
+  const modal = document.querySelector("ptaf-events .waf-modal-active, .waf-modal-active");
+  const prism = (modal && modal.querySelector("ptaf-prism")) || document.querySelector("ptaf-events ptaf-prism, ptaf-prism");
+  if (!prism) {
+    return null;
+  }
+  return { kind: "prism", el: prism };
+}
+
+function rawRequestCodeElement() {
+  const host = rawRequestHost();
+  if (!host) {
+    return null;
+  }
+  if (host.kind === "raw") {
+    return host.el;
+  }
+  const root = host.el.shadowRoot || host.el;
+  return root.querySelector("code.wrap, code") || root.querySelector(".line") || host.el;
+}
+
+function rawRequestPlainText() {
+  const host = rawRequestHost();
+  if (!host) {
+    return "";
+  }
+  if (host.kind === "raw") {
+    return String(host.el.textContent || "").replace(/\u00a0/g, " ").replace(/[\u200b\u200c\u200d\ufeff]/g, "");
+  }
+  const root = host.el.shadowRoot || host.el;
+  const lines = [...root.querySelectorAll(".line")];
+  if (lines.length) {
+    return lines.map((line) => linePlainDecodeText(line)).join("\n");
+  }
+  const code = root.querySelector("code.wrap, code");
+  return code ? elementPlainDecodeText(code) : elementPlainDecodeText(host.el);
+}
+
+function httpMessageBody(text) {
+  const source = String(text || "").replace(/^\uFEFF/, "");
+  const blank = source.match(/\r?\n\r?\n([\s\S]*)$/);
+  if (blank) {
+    const body = blank[1].replace(/\s+$/, "");
+    if (body) {
+      return body;
+    }
+  }
+  const lines = source.split(/\r?\n/);
+  if (lines.length < 2) {
+    throw new Error("В сыром запросе нет тела.");
+  }
+  let index = 1;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (line === "") {
+      index += 1;
+      break;
+    }
+    if (/^[!#$%&'*+.0-9A-Z^_`a-z|~-]+:\s*/.test(line)) {
+      index += 1;
+      continue;
+    }
+    break;
+  }
+  const body = lines.slice(index).join("\n").replace(/\s+$/, "");
+  if (!body) {
+    throw new Error("Тело запроса пустое.");
+  }
+  return body;
+}
+
+function readRequestBodyText() {
+  const raw = rawRequestPlainText();
+  if (!cleanDecodeText(raw)) {
+    throw new Error("Откройте сырой запрос.");
+  }
+  return httpMessageBody(raw);
+}
+
+function openDecodeRequestBody() {
+  if (!decodeWatching || eventStopped) {
+    eventToast("Включите декодирование выделенного текста в параметрах расширения.");
+    return;
+  }
+  let body = "";
+  try {
+    body = readRequestBodyText();
+  } catch (error) {
+    eventToast((error && error.message) || "Не удалось прочитать тело запроса.");
+    return;
+  }
+  if (body.length > 500000) {
+    eventToast("Выделение слишком длинное.");
+    return;
+  }
+  decodeBodyClick = true;
+  window.setTimeout(() => {
+    decodeBodyClick = false;
+  }, 50);
+  showDecodePop({ text: body, range: null });
+  const host = document.getElementById(DECODE_ID);
+  if (!host || !host.shadowRoot) {
+    return;
+  }
+  decodeChain = [];
+  decodeResultText = body;
+  clearDecodeViz(host);
+  const caption = host.shadowRoot.querySelector(".ptaf-decode-caption");
+  const out = host.shadowRoot.querySelector(".ptaf-decode-out");
+  const copy = host.shadowRoot.querySelector("[data-decode='copy']");
+  caption.hidden = false;
+  caption.textContent = DECODE_BODY_LABEL;
+  setPlainText(out, body);
+  out.hidden = false;
+  copy.hidden = false;
+  placeDecodePop(host);
+}
+
+function placeDecodeBodyButton() {
+  const existing = document.getElementById(DECODE_BODY_ID);
+  if (!decodeWatching || eventStopped) {
+    if (existing) {
+      existing.remove();
+    }
+    return;
+  }
+  const place = eventCardSlot();
+  if (!place || !rawRequestHost()) {
+    if (existing) {
+      existing.remove();
+    }
+    return;
+  }
+  const samePlace = existing && existing.ptafEventBound && existing.parentElement === place.slot && existing.dataset.header === (place.header ? "1" : "0");
+  if (samePlace) {
+    existing.textContent = DECODE_BODY_LABEL;
+    existing.title = "Открыть тело сырого запроса в панели декодирования без выделения";
+    return;
+  }
+  if (existing) {
+    existing.remove();
+  }
+  const button = document.createElement("button");
+  button.id = DECODE_BODY_ID;
+  button.type = "button";
+  button.ptafEventBound = true;
+  button.dataset.header = place.header ? "1" : "0";
+  button.textContent = DECODE_BODY_LABEL;
+  button.title = "Открыть тело сырого запроса в панели декодирования без выделения";
+  button.style.cssText = place.header
+    ? "box-sizing:border-box;flex:0 1 auto;align-self:center;max-width:280px;height:auto;min-height:24px;margin:0 8px 0 0;padding:2px 10px;border:1px solid rgba(180,186,204,.45);border-radius:8px;background:transparent;color:inherit;font:12px/15px Inter,Segoe UI,sans-serif;white-space:normal;text-align:left;cursor:pointer;"
+    : "box-sizing:border-box;flex:0 1 auto;align-self:center;max-width:320px;height:auto;min-height:32px;margin:0 8px 0 0;padding:4px 12px;border:1px solid rgba(180,186,204,.45);border-radius:8px;background:transparent;color:inherit;font:12px/15px Inter,Segoe UI,sans-serif;white-space:normal;text-align:left;cursor:pointer;";
+  button.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  button.addEventListener("mousedown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    openDecodeRequestBody();
+  });
+  const download = document.getElementById(EVENT_DOWNLOAD_ID);
+  const before = (download && download.parentElement === place.slot && download)
+    || (place.before && place.before.parentElement === place.slot && place.before)
+    || null;
+  if (before) {
+    place.slot.insertBefore(button, before);
   } else {
     place.slot.append(button);
   }
@@ -2129,6 +3021,9 @@ function currentDecodeInput() {
   if (fragment) {
     return fragment;
   }
+  if (decodeResultText) {
+    return decodeResultText;
+  }
   const host = document.getElementById(DECODE_ID);
   const out = host && host.shadowRoot && host.shadowRoot.querySelector(".ptaf-decode-out");
   if (out && !out.hidden && out.textContent) {
@@ -2141,6 +3036,7 @@ function hideDecodePop() {
   decodeOrigin = "";
   decodeRange = null;
   decodeChain = [];
+  decodeResultText = "";
   const host = document.getElementById(DECODE_ID);
   if (host) {
     host.remove();
@@ -2150,21 +3046,23 @@ function hideDecodePop() {
 function placeDecodePop(host) {
   const margin = 16;
   const anchor = decodeAnchorRect();
+  const parts = decodeViews(host);
+  const split = Boolean(parts && parts.views && parts.views.classList.contains("is-split"));
   let top = margin;
   let height = window.innerHeight - margin * 2;
-  let width = Math.min(720, Math.max(420, window.innerWidth * 0.42));
+  let width = Math.min(split ? 1100 : 720, Math.max(split ? 720 : 420, window.innerWidth * (split ? 0.62 : 0.42)));
   let left = margin;
   if (anchor && anchor.left > width + margin * 2) {
     top = Math.max(margin, anchor.top);
     const bottom = Math.min(window.innerHeight - margin, anchor.bottom);
     height = Math.max(320, bottom - top);
-    width = Math.max(420, Math.min(760, anchor.left - margin * 2));
+    width = Math.max(split ? 720 : 420, Math.min(split ? 1200 : 760, anchor.left - margin * 2));
     left = Math.max(margin, anchor.left - width - margin);
   } else if (anchor) {
     top = Math.max(margin, anchor.top);
     const bottom = Math.min(window.innerHeight - margin, anchor.bottom);
     height = Math.max(320, bottom - top);
-    width = Math.max(420, Math.min(760, Math.floor(window.innerWidth * 0.4)));
+    width = Math.max(split ? 720 : 420, Math.min(split ? 1200 : 760, Math.floor(window.innerWidth * (split ? 0.62 : 0.4))));
     left = margin;
   }
   host.style.left = `${Math.round(left)}px`;
@@ -2207,13 +3105,26 @@ function decodeAction(kind, label) {
     button.title = "Раскрыть \\u, \\x и экранирование строк JavaScript и JSON";
   } else if (kind === "xml") {
     button.title = "Показать XML с отступами";
+  } else if (kind === "jsonviz") {
+    button.title = "Эксперимент. Показать JSON как схему узлов и связей";
+  } else if (kind === "body") {
+    button.title = DECODE_BODY_LABEL;
   }
   return button;
+}
+
+function syncExperimentalDecodeActions(host) {
+  const root = host && host.shadowRoot;
+  const button = root && root.querySelector("[data-decode='jsonviz']");
+  if (button) {
+    button.hidden = !decodeJsonVisualEnabled;
+  }
 }
 
 function ensureDecodeHost() {
   const existing = document.getElementById(DECODE_ID);
   if (existing && existing.shadowRoot) {
+    syncExperimentalDecodeActions(existing);
     return existing;
   }
   if (existing) {
@@ -2241,26 +3152,36 @@ function ensureDecodeHost() {
   const actions = document.createElement("div");
   actions.className = "ptaf-decode-actions";
   actions.append(
+    decodeAction("body", DECODE_BODY_LABEL),
     decodeAction("url", "URL Decode"),
     decodeAction("base64", "Base64 decode"),
     decodeAction("jwt", "JWT decode"),
     decodeAction("json", "Pretty JSON"),
+    decodeAction("jsonviz", "Visualize JSON"),
     decodeAction("html", "HTML entities"),
     decodeAction("unescape", "JS unescape"),
     decodeAction("xml", "Pretty XML"),
     decodeAction("copy", "Копировать"),
     decodeAction("close", "Закрыть")
   );
+  syncExperimentalDecodeActions(host);
   const copy = actions.querySelector("[data-decode='copy']");
   copy.hidden = true;
   const caption = document.createElement("div");
   caption.className = "ptaf-decode-caption";
   caption.hidden = true;
+  const views = document.createElement("div");
+  views.className = "ptaf-decode-views";
   const out = document.createElement("pre");
   out.className = "ptaf-decode-out";
   out.hidden = true;
   protectPlainNode(out);
-  pop.append(actions, caption, out);
+  const viz = document.createElement("div");
+  viz.className = "ptaf-decode-viz";
+  viz.hidden = true;
+  protectPlainNode(viz);
+  views.append(out, viz);
+  pop.append(actions, caption, views);
   pop.addEventListener("mousedown", (event) => {
     if (event.button !== 0) {
       return;
@@ -2298,6 +3219,7 @@ function showDecodePop(picked) {
   decodeOrigin = picked.text;
   decodeRange = picked.range;
   decodeChain = [];
+  decodeResultText = "";
   const caption = host.shadowRoot.querySelector(".ptaf-decode-caption");
   const out = host.shadowRoot.querySelector(".ptaf-decode-out");
   const copy = host.shadowRoot.querySelector("[data-decode='copy']");
@@ -2305,6 +3227,7 @@ function showDecodePop(picked) {
   caption.textContent = "";
   out.hidden = true;
   setPlainText(out, "");
+  clearDecodeViz(host);
   copy.hidden = true;
   host.style.visibility = "hidden";
   if (!host.isConnected) {
@@ -2332,7 +3255,9 @@ function runDecodeButton(button) {
   }
   runDecodeButton.at = now;
   const kind = button.dataset.decode;
-  if (kind === "url" || kind === "base64" || kind === "jwt" || kind === "json" || kind === "html" || kind === "unescape" || kind === "xml") {
+  if (kind === "body") {
+    openDecodeRequestBody();
+  } else if (kind === "url" || kind === "base64" || kind === "jwt" || kind === "json" || kind === "html" || kind === "unescape" || kind === "xml" || kind === "jsonviz") {
     runDecode(kind);
   } else if (kind === "copy") {
     copyDecodeResult();
@@ -2343,6 +3268,10 @@ function runDecodeButton(button) {
 runDecodeButton.at = 0;
 
 function runDecode(kind) {
+  if (kind === "jsonviz" && !decodeJsonVisualEnabled) {
+    eventToast("Визуализация JSON выключена в параметрах расширения.");
+    return;
+  }
   const input = currentDecodeInput();
   if (!input) {
     return;
@@ -2353,6 +3282,8 @@ function runDecode(kind) {
       output = base64DecodeText(input);
     } else if (kind === "jwt") {
       output = jwtDecodeText(input);
+    } else if (kind === "jsonviz") {
+      output = prettyJsonText(input);
     } else if (kind === "json") {
       output = prettyJsonText(input);
     } else if (kind === "html") {
@@ -2368,7 +3299,7 @@ function runDecode(kind) {
     eventToast((error && error.message) || "Не удалось декодировать.");
     return;
   }
-  if (output === input) {
+  if (kind !== "jsonviz" && output === input) {
     const unchanged = {
       base64: "Декодирование Base64 не изменило текст.",
       jwt: "Выделенный текст не похож на JWT.",
@@ -2389,9 +3320,22 @@ function runDecode(kind) {
   const copy = host.shadowRoot.querySelector("[data-decode='copy']");
   caption.hidden = false;
   decodeChain = nextDecodeChain(kind, input);
+  if (kind === "jsonviz" && (decodeChain.length === 1 || decodeChain[decodeChain.length - 1] !== "Pretty JSON")) {
+    const withoutViz = decodeChain.filter((step) => step !== "Visualize JSON");
+    if (!withoutViz.includes("Pretty JSON")) {
+      withoutViz.push("Pretty JSON");
+    }
+    decodeChain = withoutViz.concat("Visualize JSON");
+  }
   caption.textContent = decodeChain.join(" → ");
-  setPlainText(out, output);
-  out.hidden = false;
+  decodeResultText = output;
+  if (kind === "jsonviz") {
+    showDecodeJsonViz(host, output);
+  } else {
+    clearDecodeViz(host);
+    renderDecodeOutput(out, output, kind);
+    out.hidden = false;
+  }
   copy.hidden = false;
   placeDecodePop(host);
 }
@@ -2401,6 +3345,7 @@ function decodeStepLabel(kind) {
     base64: "Base64 decode",
     jwt: "JWT decode",
     json: "Pretty JSON",
+    jsonviz: "Visualize JSON",
     html: "HTML entities",
     unescape: "JS unescape",
     xml: "Pretty XML",
@@ -2413,7 +3358,7 @@ function nextDecodeChain(kind, input) {
   const fragment = outputSelectionText();
   const host = document.getElementById(DECODE_ID);
   const out = host && host.shadowRoot && host.shadowRoot.querySelector(".ptaf-decode-out");
-  const shown = out && !out.hidden ? out.textContent : "";
+  const shown = decodeResultText || (out && !out.hidden ? out.textContent : "");
   if (!decodeChain.length || (fragment && shown && fragment !== shown) || (shown && input !== shown)) {
     return [label];
   }
@@ -2440,7 +3385,7 @@ function copyWithTextarea(text) {
 function copyDecodeResult() {
   const host = document.getElementById(DECODE_ID);
   const out = host && host.shadowRoot && host.shadowRoot.querySelector(".ptaf-decode-out");
-  const text = out && !out.hidden ? out.textContent : "";
+  const text = decodeResultText || (out && !out.hidden ? out.textContent : "");
   if (!text) {
     return;
   }
@@ -2531,6 +3476,10 @@ function onDecodeMouseDown(event) {
   }
   decodeInteracting = false;
   const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+  if (path.some((node) => node && node.id === DECODE_BODY_ID)) {
+    decodePointerInSource = false;
+    return;
+  }
   decodePointerInSource = nodeInDecodeSource(path[0] || event.target);
   if (!decodePointerInSource && document.getElementById(DECODE_ID)) {
     hideDecodePop();
@@ -2549,14 +3498,19 @@ function onDecodePointerUp(event) {
   if (eventStopped || !decodeWatching) {
     return;
   }
-  if (eventInDecodePop(event) || decodeInteracting) {
+  if (eventInDecodePop(event) || decodeInteracting || decodeBodyClick) {
     decodeInteracting = false;
+    return;
+  }
+  const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+  if (path.some((node) => node && node.id === DECODE_BODY_ID)) {
+    decodePointerInSource = false;
     return;
   }
   const startedInside = decodePointerInSource;
   decodePointerInSource = false;
   window.setTimeout(() => {
-    if (!decodeWatching || eventStopped || decodeInteracting) {
+    if (!decodeWatching || eventStopped || decodeInteracting || decodeBodyClick) {
       return;
     }
     if (startedInside) {
@@ -2665,6 +3619,10 @@ function stopDecode() {
   window.removeEventListener("scroll", onDecodeScroll, true);
   window.removeEventListener("resize", onDecodeScroll);
   hideDecodePop();
+  const bodyButton = document.getElementById(DECODE_BODY_ID);
+  if (bodyButton) {
+    bodyButton.remove();
+  }
   decodeSelectRoots().forEach((root) => {
     const style = root && root.querySelector && root.querySelector(`#${DECODE_STYLE_ID}`);
     if (style) {
@@ -2685,6 +3643,7 @@ function scheduleEvents() {
     }
     placeEventDownload();
     placeEventImport();
+    placeDecodeBodyButton();
   });
 }
 
@@ -2692,7 +3651,7 @@ function watchEvents() {
   eventObserver = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
       const target = mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement;
-      if (target && (target.id === DECODE_ID || target.id === DECODE_STYLE_ID || target.id === EVENT_DOWNLOAD_ID || target.id === EVENT_IMPORT_ID || target.id === EVENT_VIEW_ID || (target.closest && target.closest(`#${EVENT_VIEW_ID}, #${DECODE_ID}`)))) {
+      if (target && (target.id === DECODE_ID || target.id === DECODE_STYLE_ID || target.id === DECODE_BODY_ID || target.id === EVENT_DOWNLOAD_ID || target.id === EVENT_IMPORT_ID || target.id === EVENT_VIEW_ID || (target.closest && target.closest(`#${EVENT_VIEW_ID}, #${DECODE_ID}`)))) {
         continue;
       }
       scheduleEvents();
@@ -2730,6 +3689,14 @@ function applyDecodeSetting(enabled) {
     return;
   }
   watchDecode();
+  scheduleEvents();
+}
+function applyDecodeJsonVisual(enabled) {
+  decodeJsonVisualEnabled = Boolean(enabled);
+  const host = document.getElementById(DECODE_ID);
+  if (host) {
+    syncExperimentalDecodeActions(host);
+  }
 }
 if (typeof pluginSetting === "function") {
   pluginSetting("eventImport", false, applyEventExperimental);
@@ -2738,4 +3705,5 @@ if (typeof pluginSetting === "function") {
     scheduleEvents();
   });
   pluginSetting("selectionDecode", false, applyDecodeSetting);
+  pluginSetting("decodeJsonVisual", false, applyDecodeJsonVisual);
 }
