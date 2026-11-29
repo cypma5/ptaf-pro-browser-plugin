@@ -25,12 +25,12 @@ const PHASE_LABELS = {
 };
 
 const FILTER_FIELDS = [
-  { id: "event_severity", group: "event", en: "Severity", ru: "Уровень опасности", valueStyle: "bare", defaultOp: "==", ops: ["==", "!=", "in"], options: ["high", "medium", "low", "none"], optionLabels: SEVERITY_LABELS },
-  { id: "rule_id", group: "event", en: "Rule", ru: "Правило", valueStyle: "token", defaultOp: "==", ops: ["==", "!=", "contains", "in"] },
-  { id: "rule_phase", group: "event", en: "Phase", ru: "Фаза", valueStyle: "bare", defaultOp: "==", ops: ["==", "!=", "in"], options: Object.keys(PHASE_LABELS), optionLabels: PHASE_LABELS },
-  { id: "matched_names", group: "event", en: "Matched name", ru: "Имя совпадения", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains"] },
-  { id: "matched_values", group: "event", en: "Matched value", ru: "Значение совпадения", valueStyle: "quote", defaultOp: "~=", ops: ["==", "~="], hint: true },
-  { id: "transaction_id", group: "event", en: "Transaction", ru: "Транзакция", valueStyle: "token", defaultOp: "==", ops: ["==", "!="] },
+  { id: "event_severity", group: "event", en: "Severity", ru: "Уровень опасности", variable: "event_severity", valueStyle: "bare", defaultOp: "==", ops: ["==", "!=", "in"], options: ["high", "medium", "low", "none"], optionLabels: SEVERITY_LABELS },
+  { id: "rule_id", group: "event", en: "Rule", ru: "Правило", variable: "rule_id", valueStyle: "token", defaultOp: "==", ops: ["==", "!=", "contains", "in"] },
+  { id: "rule_phase", group: "event", en: "Phase", ru: "Фаза", variable: "rule_phase", valueStyle: "bare", defaultOp: "==", ops: ["==", "!=", "in"], options: Object.keys(PHASE_LABELS), optionLabels: PHASE_LABELS },
+  { id: "matched_names", group: "event", en: "Matched name", ru: "Имя совпадения", variable: "matched_names", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains"] },
+  { id: "matched_values", group: "event", en: "Matched value", ru: "Значение совпадения", variable: "matched_values", valueStyle: "quote", defaultOp: "~=", ops: ["==", "~="], hint: true },
+  { id: "transaction_id", group: "event", en: "Transaction", ru: "Транзакция", variable: "transaction_id", valueStyle: "token", defaultOp: "==", ops: ["==", "!="] },
   { id: "request_method", group: "request", en: "Method", ru: "Метод", variable: "REQUEST_METHOD", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "in"], options: ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] },
   { id: "request_uri", group: "request", en: "URI", ru: "URI", variable: "REQUEST_URI", valueStyle: "quote", defaultOp: "contains", ops: ["==", "!=", "contains", "~=", "in"] },
   { id: "request_path", group: "request", en: "Path", ru: "Путь", variable: "REQUEST_PATH", valueStyle: "quote", defaultOp: "contains", ops: ["==", "!=", "contains", "~="] },
@@ -39,19 +39,19 @@ const FILTER_FIELDS = [
   { id: "request_post", group: "request", en: "POST parameter", ru: "POST-параметр", variable: "REQUEST_POST", kind: "map", valueStyle: "quote", defaultOp: "==", ops: ["==", "contains"] },
   { id: "request_headers", group: "request", en: "Request header", ru: "Заголовок запроса", variable: "REQUEST_HEADERS", kind: "map", valueStyle: "quote", defaultOp: "contains", ops: ["==", "contains"] },
   { id: "request_cookies", group: "request", en: "Cookie", ru: "Куки", variable: "REQUEST_COOKIES", kind: "map", valueStyle: "quote", defaultOp: "==", ops: ["==", "contains"] },
-  { id: "raw_request", group: "request", en: "Raw request", ru: "Сырой запрос", kind: "raw", valueStyle: "quote", defaultOp: "contains", ops: ["contains", "~="] },
+  { id: "raw_request", group: "request", en: "Raw request", ru: "Сырой запрос", variable: "raw_request", kind: "raw", valueStyle: "quote", defaultOp: "contains", ops: ["contains", "~="] },
   { id: "response_status_code", group: "response", en: "Status code", ru: "Код ответа", variable: "RESPONSE_STATUS_CODE", valueStyle: "number", defaultOp: "==", ops: ["==", "!=", ">", "<", ">=", "<=", "between", "in"] },
   { id: "response_size", group: "response", en: "Response size", ru: "Размер ответа", variable: "RESPONSE_SIZE", valueStyle: "number", defaultOp: ">=", ops: ["==", "!=", ">", "<", ">=", "<=", "between"] },
   { id: "response_headers", group: "response", en: "Response header", ru: "Заголовок ответа", variable: "RESPONSE_HEADERS", kind: "map", valueStyle: "quote", defaultOp: "==", ops: ["==", "contains"] },
-  { id: "raw_response", group: "response", en: "Raw response", ru: "Сырой ответ", kind: "raw", valueStyle: "quote", defaultOp: "contains", ops: ["contains", "~="] },
+  { id: "raw_response", group: "response", en: "Raw response", ru: "Сырой ответ", variable: "raw_response", kind: "raw", valueStyle: "quote", defaultOp: "contains", ops: ["contains", "~="] },
   { id: "client_ip", group: "client", en: "IP address", ru: "IP-адрес", variable: "CLIENT_IP", valueStyle: "ip", defaultOp: "==", ops: ["==", "in"] },
   { id: "client_country", group: "client", en: "Country", ru: "Страна", variable: "CLIENT_COUNTRY", valueStyle: "token", defaultOp: "==", ops: ["==", "!=", "in"] },
-  { id: "client_username", group: "client", en: "Username", ru: "Логин", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "exists"] },
+  { id: "client_username", group: "client", en: "Username", ru: "Логин", variable: "client_username", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "exists"] },
   { id: "client_browser_name", group: "client", en: "Browser", ru: "Браузер", variable: "CLIENT_BROWSER_NAME", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "in"] },
   { id: "client_browser_version", group: "client", en: "Browser version", ru: "Версия браузера", variable: "CLIENT_BROWSER_VERSION", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "~="] },
   { id: "client_os_name", group: "client", en: "Operating system", ru: "ОС", variable: "CLIENT_OS_NAME", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains"] },
-  { id: "app_name", group: "app", en: "Web application", ru: "Веб-приложение", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "in"] },
-  { id: "app_id", group: "app", en: "Application id", ru: "Идентификатор приложения", valueStyle: "token", defaultOp: "==", ops: ["==", "!="] },
+  { id: "app_name", group: "app", en: "Web application", ru: "Веб-приложение", variable: "app_name", valueStyle: "quote", defaultOp: "==", ops: ["==", "!=", "contains", "in"] },
+  { id: "app_id", group: "app", en: "Application id", ru: "Идентификатор приложения", variable: "app_id", valueStyle: "token", defaultOp: "==", ops: ["==", "!="] },
 ];
 
 const OP_LABELS = {
@@ -104,6 +104,8 @@ const COPY = {
     text: "Text filter",
     graph: "Graphical filter",
     suggest: "From microanalysis",
+    percent: "Percent",
+    amount: "Count",
   },
   ru: {
     filters: "Фильтры",
@@ -139,6 +141,8 @@ const COPY = {
     text: "Текстовый фильтр",
     graph: "Графический фильтр",
     suggest: "Из микроанализа",
+    percent: "Процент",
+    amount: "Количество",
   },
 };
 
@@ -249,6 +253,34 @@ function fieldById(id) {
 function fieldTitle(field, language) {
   const label = field[language] || field.ru;
   return field.variable ? `${label} (${field.variable})` : label;
+}
+
+function switchDraftField(draft, nextId) {
+  const next = fieldById(nextId);
+  if (!next || next.id === draft.param) {
+    return;
+  }
+  const previous = fieldById(draft.param);
+  const items = pipeItems(draft);
+  draft.param = next.id;
+  if (!next.ops.includes(draft.op)) {
+    draft.op = next.defaultOp;
+  }
+  if (next.kind !== "map") {
+    draft.mapMode = "named";
+    draft.mapKey = "";
+  }
+  if (next.kind !== "raw") {
+    draft.hex = false;
+  }
+  if (next.options) {
+    const allowed = new Set(next.options);
+    draft.value = items.filter((item) => allowed.has(item));
+  } else if (previous && previous.options) {
+    draft.value = draft.op === "in" ? items : (items[0] || "");
+  }
+  draft.suggestions = null;
+  draft.suggestionsRendered = false;
 }
 
 function filterBarLang() {
@@ -767,7 +799,17 @@ function ensureFilterDebugPanel() {
     filterBarDebugSeen = 0;
     syncFilterDebugPanel();
   });
-  head.append(toggle, filterBarNode("span", "ptaf-fb-debug-title", "Отладка фильтра 1.0.190"), clear);
+  const hide = filterBarNode("button", "ptaf-fb-debug-hide");
+  hide.type = "button";
+  hide.textContent = "Скрыть";
+  hide.addEventListener("click", () => {
+    panel.classList.remove("is-open");
+    panel.classList.add("is-collapsed");
+    toggle.setAttribute("aria-expanded", "false");
+  });
+  const actions = filterBarNode("div", "ptaf-fb-debug-actions");
+  actions.append(toggle, hide, clear);
+  head.append(filterBarNode("span", "ptaf-fb-debug-title", "Отладка фильтра 1.0.223"), actions);
   panel.append(head, filterBarNode("pre", "ptaf-fb-debug-log"));
   filterBarTheme.append(panel);
   return panel;
@@ -1252,6 +1294,10 @@ function installFilterRangeBridge() {
   }
   filterBarRangeHooked = true;
   window.addEventListener("message", onFilterRangeMessage);
+  if (document.documentElement && document.documentElement.dataset.ptafFilterPage === "1") {
+    filterBarBridgeReady = Promise.resolve();
+    return filterBarBridgeReady;
+  }
   filterBarBridgeReady = new Promise((resolve) => {
     try {
       const script = document.createElement("script");
@@ -1260,9 +1306,13 @@ function installFilterRangeBridge() {
         script.remove();
         resolve();
       };
-      script.onerror = () => resolve();
+      script.onerror = () => {
+        filterBarDebug("тег скрипта фильтра заблокирован, нужна перезагрузка вкладки");
+        resolve();
+      };
       (document.documentElement || document.head).append(script);
     } catch (error) {
+      filterBarDebug("скрипт фильтра не встроился");
       resolve();
     }
   });
@@ -1692,10 +1742,23 @@ function renderSuggestions(anchor, field, draft, items) {
     return;
   }
   slot.hidden = false;
-  slot.append(filterBarNode("div", "ptaf-fb-label", filterBarText().suggest));
+  const copy = filterBarText();
+  slot.append(filterBarNode("div", "ptaf-fb-label", copy.suggest));
+  const head = filterBarNode("div", "ptaf-fb-suggest-head");
+  head.append(
+    filterBarNode("span"),
+    filterBarNode("span"),
+    filterBarNode("span", "ptaf-fb-suggest-count", copy.amount),
+  );
+  slot.append(head);
   const selected = new Set(pipeItems(draft));
   const trace = draft.op === "~=" ? suggestTrace(draft.value) : null;
-  items.forEach((item) => {
+  const ranked = items.slice().sort((left, right) => (Number(right.count) || 0) - (Number(left.count) || 0));
+  const total = ranked.reduce((sum, item) => sum + (Number(item.count) || 0), 0);
+  const palette = typeof DASH_OV_SLICE !== "undefined"
+    ? DASH_OV_SLICE
+    : ["#e06b5c", "#5b8def", "#e0a045", "#2f9e6b", "#c46bd4", "#3db8c9"];
+  ranked.forEach((item, index) => {
     const button = filterBarNode("button", "ptaf-fb-suggest-item");
     button.type = "button";
     button.title = item.label === item.value ? item.label : `${item.label} (${item.value})`;
@@ -1710,8 +1773,22 @@ function renderSuggestions(anchor, field, draft, items) {
         label.textContent = item.value;
       }
     }
-    const count = filterBarNode("span", "ptaf-fb-suggest-count", formatCount(item.count));
-    button.append(label, count);
+    const share = total ? (Number(item.count) || 0) / total : 0;
+    const track = filterBarNode("span", "ptaf-fb-suggest-track");
+    const bar = document.createElement("i");
+    bar.style.width = `${share * 100}%`;
+    if (item.count > 0 && share < 0.01) {
+      bar.style.minWidth = "2px";
+    }
+    const severityColor = field.id === "event_severity" && typeof DASH_OV_SEV_COLOR !== "undefined"
+      ? (DASH_OV_SEV_COLOR[item.value] || (item.value === "info" ? DASH_OV_SEV_COLOR.none : ""))
+      : "";
+    bar.style.background = severityColor || palette[index % palette.length];
+    const pctText = typeof dashOvPercent === "function" ? dashOvPercent(share) : `${Math.round(share * 100)}%`;
+    const countText = typeof dashOvCompact === "function" ? dashOvCompact(item.count) : formatCount(item.count);
+    track.append(bar, filterBarNode("span", "ptaf-fb-suggest-pct", pctText));
+    const count = filterBarNode("span", "ptaf-fb-suggest-count", countText);
+    button.append(label, track, count);
     button.addEventListener("click", () => {
       if (field.id === "rule_id") {
         rememberRuleName(item.value, item.label);
@@ -1770,7 +1847,26 @@ function fillPipePop(anchor) {
   const pop = filterBarTheme.querySelector(".ptaf-fb-pop");
   stopFilterRegex(pop);
   pop.replaceChildren();
-  pop.append(filterBarNode("div", "ptaf-fb-pop-title", fieldTitle(field, language)));
+  const parameter = filterBarNode("label", "ptaf-fb-field");
+  parameter.append(filterBarNode("span", "ptaf-fb-label", copy.menuSearch));
+  const paramSelect = filterBarNode("select", "ptaf-fb-select");
+  FILTER_GROUPS.forEach((group) => {
+    const optgroup = document.createElement("optgroup");
+    optgroup.label = group[language];
+    FILTER_FIELDS.filter((item) => item.group === group.id).forEach((item) => {
+      const option = filterBarNode("option", "", fieldTitle(item, language));
+      option.value = item.id;
+      optgroup.append(option);
+    });
+    paramSelect.append(optgroup);
+  });
+  paramSelect.value = field.id;
+  paramSelect.addEventListener("change", () => {
+    switchDraftField(draft, paramSelect.value);
+    fillPipePop(anchor);
+  });
+  parameter.append(paramSelect);
+  pop.append(parameter);
   const exclude = filterBarNode("label", "ptaf-fb-check ptaf-fb-exclude");
   const notBox = document.createElement("input");
   notBox.type = "checkbox";
@@ -1984,7 +2080,8 @@ function fillPipePop(anchor) {
   actions.append(cancel, apply);
   pop.append(actions);
   openFilterPop(anchor);
-  const focusTarget = pop.querySelector("textarea, input, select");
+  const focusTarget = pop.querySelector(".ptaf-fb-value textarea, .ptaf-fb-value input, .ptaf-fb-checks input")
+    || pop.querySelector("textarea, input:not([type=checkbox]), select");
   if (focusTarget) {
     focusTarget.focus();
   }
@@ -2312,7 +2409,10 @@ function buildFilterBar() {
   const stack = filterBarNode("div", "ptaf-fb-stack");
   stack.append(switcher, bar);
   filterBarTheme.append(stack, pop);
-  filterBarDebug("окно отладки 1.0.190. Нажмите крестик у условия.");
+  filterBarDebug("окно отладки 1.0.223. Нажмите крестик у условия.");
+  filterBarDebug(document.documentElement && document.documentElement.dataset.ptafFilterPage === "1"
+    ? "скрипт фильтра на странице"
+    : "скрипт фильтра на странице не найден");
   renderFilterBar();
   syncNativeFilter();
 }

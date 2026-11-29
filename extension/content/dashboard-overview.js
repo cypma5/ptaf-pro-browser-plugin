@@ -50,6 +50,7 @@ const DASH_OV_SEV_LABEL = {
 const DASH_OV_SEV_ORDER = ["high", "medium", "low", "none"];
 
 const dashOvView = new Map();
+const dashOvMore = new Set();
 
 let dashOvPreset = "1d";
 let dashOvCustom = null;
@@ -101,7 +102,8 @@ function dashOvFormatClause(clause) {
   const value = field && typeof formatScalar === "function"
     ? formatScalar(field, clause.value)
     : `"${String(clause.value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-  return `${clause.field} == ${value}`;
+  const op = clause.op === "!=" ? "!=" : "==";
+  return `${clause.field} ${op} ${value}`;
 }
 
 function dashOvSharedText() {
@@ -135,12 +137,22 @@ function dashOvCountFilter() {
   return events || severity;
 }
 
-function dashOvCaptureBase() {
+function dashOvVisibleFilter() {
+  if (typeof filterBarEnabled !== "undefined" && filterBarEnabled && filterBarMode === "graph" && typeof compileModel === "function" && typeof filterBarModel !== "undefined" && filterBarModel) {
+    return String(compileModel(filterBarModel) || "").trim();
+  }
   if (typeof readEditorText !== "function") {
+    return "";
+  }
+  return String(readEditorText() || "").trim();
+}
+
+function dashOvCaptureBase() {
+  const text = dashOvVisibleFilter();
+  if (!text) {
     return;
   }
-  const text = readEditorText();
-  if (text === dashOvWritten) {
+  if (text === dashOvWritten || text === String(dashOvBaseFilter || "").trim()) {
     return;
   }
   dashOvBaseFilter = text;
@@ -148,8 +160,13 @@ function dashOvCaptureBase() {
   dashOvWritten = text;
 }
 
-function dashOvClauseOn(filter) {
-  return Boolean(filter) && dashOvClauses.some((item) => item.field === filter.field && item.value === filter.value);
+function dashOvClauseOn(filter, op) {
+  const wanted = op === "!=" ? "!=" : "==";
+  return Boolean(filter) && dashOvClauses.some((item) => (
+    item.field === filter.field
+    && item.value === String(filter.value)
+    && (item.op === "!=" ? "!=" : "==") === wanted
+  ));
 }
 
 function dashOvPublishFilter() {
@@ -179,61 +196,134 @@ function dashOvFilterIcon() {
   return svg;
 }
 
-function dashOvToggleClause(filter) {
+function dashOvToggleClause(filter, op) {
   if (!filter || !filter.field || filter.value === "" || filter.value == null || !dashOvTheme) {
     return;
   }
-  const same = dashOvClauses.findIndex((item) => item.field === filter.field && item.value === filter.value);
+  const mode = op === "!=" || filter.op === "!=" ? "!=" : "==";
+  const value = String(filter.value);
+  const same = dashOvClauses.findIndex((item) => (
+    item.field === filter.field
+    && item.value === value
+    && (item.op === "!=" ? "!=" : "==") === mode
+  ));
   if (same >= 0) {
     dashOvClauses.splice(same, 1);
   } else {
-    dashOvClauses = dashOvClauses.filter((item) => item.field !== filter.field);
-    dashOvClauses.push({ field: filter.field, value: String(filter.value), label: filter.label || "" });
+    dashOvClauses = dashOvClauses.filter((item) => !(
+      item.field === filter.field
+      && item.value === value
+      && (item.op === "!=" ? "!=" : "==") !== mode
+    ));
+    if (mode === "==") {
+      dashOvClauses = dashOvClauses.filter((item) => !(
+        item.field === filter.field && (item.op === "!=" ? "!=" : "==") === "=="
+      ));
+    }
+    dashOvClauses.push({ field: filter.field, value, label: filter.label || "", op: mode });
   }
   dashOvPublishFilter();
   dashOverviewLoad(dashOvTheme);
 }
 
-function dashOvArmSlice(shape, filter) {
-  if (!filter) {
+function dashOvPieKey(row) {
+  if (row && row.filter && row.filter.field) {
+    return `${row.filter.field}\u0000${row.filter.value}`;
+  }
+  return `name\u0000${row && row.label ? row.label : ""}`;
+}
+
+function dashOvArmSlice(shape, filter, onMore) {
+  if (!filter && !onMore) {
     return;
   }
-  const on = dashOvClauseOn(filter);
+  const on = filter && dashOvClauseOn(filter);
   shape.classList.add("is-pick");
   shape.classList.toggle("is-on", on);
+  shape.setAttribute("pointer-events", "auto");
   const hint = shape.querySelector("title");
-  const action = on ? "Убрать из фильтра" : "Фильтровать";
+  const action = onMore ? "Показать значения из «Прочее»" : (on ? "Убрать из фильтра" : "Фильтровать");
   if (hint) {
     hint.textContent = `${hint.textContent}. ${action}`;
   }
   shape.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (onMore) {
+      onMore();
+      return;
+    }
     dashOvToggleClause(filter);
   });
 }
 
-function dashOvFilterControl(filter) {
-  if (!filter) {
-    const slot = document.createElement("span");
-    slot.className = "ptaf-ov-filter-slot";
-    return slot;
-  }
+function dashOvBindPieHover(wrap) {
+  const mark = (key, on) => {
+    if (!key) {
+      return;
+    }
+    wrap.querySelectorAll("[data-pie-key]").forEach((node) => {
+      if (node.getAttribute("data-pie-key") === key) {
+        node.classList.toggle("is-hot", on);
+      }
+    });
+  };
+  wrap.querySelectorAll("[data-pie-key]").forEach((node) => {
+    const key = node.getAttribute("data-pie-key");
+    node.addEventListener("pointerenter", () => mark(key, true));
+    node.addEventListener("pointerleave", () => mark(key, false));
+  });
+}
+
+function dashOvExcludeIcon() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("fill", "currentColor");
+  path.setAttribute("d", "M2 2.5h12l-4.4 5.1V13l-3.2 1.2V7.6L2 2.5z");
+  const slash = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  slash.setAttribute("d", "M3 13.5 13.5 2");
+  slash.setAttribute("fill", "none");
+  slash.setAttribute("stroke", "currentColor");
+  slash.setAttribute("stroke-width", "1.6");
+  slash.setAttribute("stroke-linecap", "round");
+  svg.append(path, slash);
+  return svg;
+}
+
+function dashOvFilterButton(filter, op) {
   const button = document.createElement("button");
   button.type = "button";
-  const on = dashOvClauseOn(filter);
+  const exclude = op === "!=";
+  const on = dashOvClauseOn(filter, op);
   button.className = "ptaf-ov-filter-btn";
   button.classList.toggle("is-on", on);
-  button.title = on ? "Убрать из фильтра" : "Фильтровать";
+  button.classList.toggle("is-out", exclude && on);
+  button.title = exclude
+    ? (on ? "Вернуть значение в выборку" : "Исключить значение")
+    : (on ? "Снять фильтр по значению" : "Фильтровать по значению");
   button.setAttribute("aria-label", button.title);
   button.setAttribute("aria-pressed", on ? "true" : "false");
-  button.append(dashOvFilterIcon());
+  button.append(exclude ? dashOvExcludeIcon() : dashOvFilterIcon());
   button.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    dashOvToggleClause(filter);
+    dashOvToggleClause(filter, op);
   });
   return button;
+}
+
+function dashOvFilterControl(filter) {
+  const slot = document.createElement("span");
+  slot.className = "ptaf-ov-filter-slot";
+  if (!filter) {
+    return slot;
+  }
+  slot.append(dashOvFilterButton(filter, "=="), dashOvFilterButton(filter, "!="));
+  return slot;
 }
 
 function dashOvPaintFilters(root) {
@@ -261,7 +351,8 @@ function dashOvPaintFilters(root) {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "ptaf-ov-filter-chip";
-    chip.textContent = `${dashOvFieldLabel(clause.field)}: ${clause.label || clause.value} ×`;
+    const sign = clause.op === "!=" ? "≠" : ":";
+    chip.textContent = `${dashOvFieldLabel(clause.field)} ${sign} ${clause.label || clause.value} ×`;
     chip.title = "Убрать условие";
     chip.addEventListener("click", () => dashOvToggleClause(clause));
     row.append(chip);
@@ -444,9 +535,15 @@ function dashOvTop(items, labelOf) {
     share: row.count / total,
     extra: row.extra,
   }));
-  const rest = sorted.slice(DASH_OV_SHARE_ROWS).reduce((sum, row) => sum + row.count, 0);
+  const hidden = sorted.slice(DASH_OV_SHARE_ROWS).map((row) => ({
+    label: row.label,
+    count: row.count,
+    share: row.count / total,
+    extra: row.extra,
+  }));
+  const rest = hidden.reduce((sum, row) => sum + row.count, 0);
   if (rest > 0) {
-    top.push({ label: "Прочее", count: rest, share: rest / total, remainder: true });
+    top.push({ label: "Прочее", count: rest, share: rest / total, remainder: true, more: hidden });
   }
   return top;
 }
@@ -501,10 +598,20 @@ function dashOvRuleShares(items) {
   const rest = restRows.reduce((sum, row) => sum + row.count, 0);
   if (rest > 0) {
     const levels = {};
-    restRows.forEach((row) => {
+    const more = restRows.map((row) => {
       Object.keys(row.levels).forEach((id) => {
         levels[id] = (levels[id] || 0) + row.levels[id];
       });
+      const parts = dashOvSeverityParts(row.levels);
+      const dominant = parts.slice().sort((left, right) => right.count - left.count)[0];
+      return {
+        label: row.label,
+        count: row.count,
+        share: row.count / total,
+        parts,
+        color: dominant ? dominant.color : DASH_OV_SEV_COLOR.none,
+        filter: row.id ? { field: "rule_id", value: row.id, label: row.label } : null,
+      };
     });
     const parts = dashOvSeverityParts(levels);
     const dominant = parts.slice().sort((left, right) => right.count - left.count)[0];
@@ -513,6 +620,7 @@ function dashOvRuleShares(items) {
       count: rest,
       share: rest / total,
       remainder: true,
+      more,
       parts,
       color: dominant ? dominant.color : DASH_OV_SEV_COLOR.none,
     });
@@ -716,7 +824,7 @@ function dashOvLines(body, total, blocked) {
 
 function dashOvColorRows(rows) {
   let palette = 0;
-  return rows.map((row) => {
+  const paint = (row) => {
     if (row.color) {
       return row;
     }
@@ -726,7 +834,44 @@ function dashOvColorRows(rows) {
     const color = DASH_OV_SLICE[palette % DASH_OV_SLICE.length];
     palette += 1;
     return Object.assign({}, row, { color });
+  };
+  return rows.map((row) => {
+    const colored = paint(row);
+    if (row.more && row.more.length) {
+      colored.more = row.more.map((item) => paint(item));
+    }
+    return colored;
   });
+}
+
+function dashOvVisibleRows(title, rows) {
+  if (!dashOvMore.has(title)) {
+    return rows;
+  }
+  const visible = [];
+  rows.forEach((row) => {
+    if (row.remainder && row.more && row.more.length) {
+      visible.push(...row.more);
+      visible.push(Object.assign({}, row, { label: "Свернуть", open: true, share: 0, count: 0, parts: null }));
+      return;
+    }
+    visible.push(row);
+  });
+  return visible;
+}
+
+function dashOvMoreName(row, onMore) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ptaf-ov-more";
+  button.textContent = row.label;
+  button.title = row.open ? "Свернуть дополнительные значения" : "Показать значения из «Прочее»";
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onMore();
+  });
+  return button;
 }
 
 function dashOvShareFacts(row) {
@@ -739,7 +884,7 @@ function dashOvShareFacts(row) {
   return [pct, count];
 }
 
-function dashOvShares(body, rows) {
+function dashOvShares(body, rows, onMore) {
   body.replaceChildren();
   if (!rows.length) {
     dashOvMessage(body, "Нет событий за выбранный период");
@@ -748,10 +893,19 @@ function dashOvShares(body, rows) {
   rows.forEach((row) => {
     const item = document.createElement("div");
     item.className = "ptaf-ov-share";
-    const name = document.createElement("span");
-    name.className = "ptaf-ov-share-name";
-    name.textContent = row.label;
-    name.title = row.label;
+    const name = (row.remainder || row.open) && onMore
+      ? dashOvMoreName(row, onMore)
+      : document.createElement("span");
+    if (!row.remainder && !row.open) {
+      name.className = "ptaf-ov-share-name";
+      name.textContent = row.label;
+      name.title = row.label;
+    }
+    if (row.open) {
+      item.append(name);
+      body.append(item);
+      return;
+    }
     const track = document.createElement("span");
     track.className = "ptaf-ov-share-track";
     const parts = row.parts && row.parts.length ? row.parts : null;
@@ -782,12 +936,13 @@ function dashOvShares(body, rows) {
       track.append(bar);
     }
     item.classList.toggle("is-filter", dashOvClauseOn(row.filter));
+    item.classList.toggle("is-exclude", dashOvClauseOn(row.filter, "!="));
     item.append(name, track, ...dashOvShareFacts(row), dashOvFilterControl(row.remainder ? null : row.filter));
     body.append(item);
   });
 }
 
-function dashOvPie(body, rows) {
+function dashOvPie(body, rows, onMore) {
   body.replaceChildren();
   if (!rows.length) {
     dashOvMessage(body, "Нет событий за выбранный период");
@@ -812,6 +967,7 @@ function dashOvPie(body, rows) {
           count: part.count,
           color: part.color,
           filter: row.remainder ? null : row.filter,
+          pieKey: dashOvPieKey(row),
         });
       });
       return;
@@ -827,7 +983,8 @@ function dashOvPie(body, rows) {
     const hint = document.createElementNS("http://www.w3.org/2000/svg", "title");
     hint.textContent = `${slices[0].label}: ${dashOvPercent(slices[0].share)} (${dashOvCompact(slices[0].count)})`;
     circle.append(hint);
-    dashOvArmSlice(circle, slices[0].remainder ? null : slices[0].filter);
+    circle.setAttribute("data-pie-key", slices[0].pieKey || dashOvPieKey(slices[0]));
+    dashOvArmSlice(circle, slices[0].remainder ? null : slices[0].filter, slices[0].remainder ? onMore : null);
     svg.append(circle);
   } else {
     slices.forEach((row) => {
@@ -847,7 +1004,8 @@ function dashOvPie(body, rows) {
       const hint = document.createElementNS("http://www.w3.org/2000/svg", "title");
       hint.textContent = `${row.label}: ${dashOvPercent(row.share)} (${dashOvCompact(row.count)})`;
       path.append(hint);
-      dashOvArmSlice(path, row.remainder ? null : row.filter);
+      path.setAttribute("data-pie-key", row.pieKey || dashOvPieKey(row));
+      dashOvArmSlice(path, row.remainder ? null : row.filter, row.remainder ? onMore : null);
       svg.append(path);
       angle = end;
     });
@@ -857,18 +1015,30 @@ function dashOvPie(body, rows) {
   rows.forEach((row) => {
     const item = document.createElement("div");
     item.className = "ptaf-ov-pie-row";
+    item.setAttribute("data-pie-key", dashOvPieKey(row));
     const swatch = document.createElement("i");
     swatch.className = "ptaf-ov-pie-swatch";
     swatch.style.background = row.color || "#8d93a8";
-    const name = document.createElement("span");
-    name.className = "ptaf-ov-pie-name";
-    name.textContent = row.label;
-    name.title = row.label;
+    const name = (row.remainder || row.open) && onMore
+      ? dashOvMoreName(row, onMore)
+      : document.createElement("span");
+    if (!row.remainder && !row.open) {
+      name.className = "ptaf-ov-pie-name";
+      name.textContent = row.label;
+      name.title = row.label;
+    }
+    if (row.open) {
+      item.append(name);
+      legend.append(item);
+      return;
+    }
     item.classList.toggle("is-filter", dashOvClauseOn(row.filter));
+    item.classList.toggle("is-exclude", dashOvClauseOn(row.filter, "!="));
     item.append(swatch, name, ...dashOvShareFacts(row), dashOvFilterControl(row.remainder ? null : row.filter));
     legend.append(item);
   });
   wrap.append(svg, legend);
+  dashOvBindPieHover(wrap);
   body.append(wrap);
 }
 
@@ -885,10 +1055,19 @@ function dashOvPaintShares(card, rows) {
     button.classList.toggle("is-on", on);
     button.setAttribute("aria-pressed", on ? "true" : "false");
   });
+  const shown = dashOvVisibleRows(title, rows);
+  const onMore = () => {
+    if (dashOvMore.has(title)) {
+      dashOvMore.delete(title);
+    } else {
+      dashOvMore.add(title);
+    }
+    dashOvPaintShares(card, rows);
+  };
   if (mode === "pie") {
-    dashOvPie(body, rows);
+    dashOvPie(body, shown, onMore);
   } else {
-    dashOvShares(body, rows);
+    dashOvShares(body, shown, onMore);
   }
 }
 
@@ -986,6 +1165,7 @@ function dashOvSources(body, items) {
       ? { field: "client_ip", value: entry.ip, label: entry.ip }
       : null;
     row.classList.toggle("is-filter", dashOvClauseOn(sourceFilter));
+    row.classList.toggle("is-exclude", dashOvClauseOn(sourceFilter, "!="));
     row.append(flag, ip, levels, dashOvFilterControl(sourceFilter));
     body.append(row);
   });
@@ -1028,6 +1208,7 @@ function dashOvTable(body, items) {
     action.className = "ptaf-ov-filter-cell";
     action.append(dashOvFilterControl(ruleFilter));
     row.classList.toggle("is-filter", dashOvClauseOn(ruleFilter));
+    row.classList.toggle("is-exclude", dashOvClauseOn(ruleFilter, "!="));
     row.append(name, app, count, action);
     table.append(row);
   });
@@ -1280,11 +1461,25 @@ function dashOvShareCard(host, title, note, settled, labelOf, colorOf, field) {
     if (!row.remainder && colorOf) {
       row.color = colorOf(row.label);
     }
-    if (!row.remainder && !row.filter && field && row.extra && row.extra.group) {
-      const value = dashOvGroupText(row.extra.group, field);
-      if (value) {
-        row.filter = { field, value, label: row.label };
+    if (row.more && colorOf) {
+      row.more.forEach((entry) => {
+        if (!entry.color) {
+          entry.color = colorOf(entry.label);
+        }
+      });
+    }
+    const attach = (entry) => {
+      if (entry.remainder || entry.filter || !field || !entry.extra || !entry.extra.group) {
+        return;
       }
+      const value = dashOvGroupText(entry.extra.group, field);
+      if (value) {
+        entry.filter = { field, value, label: entry.label };
+      }
+    };
+    attach(row);
+    if (row.more) {
+      row.more.forEach(attach);
     }
   });
   if (!rows.length) {
@@ -1362,9 +1557,16 @@ function dashOvStatusCard(host, settled) {
     color: row.color,
     filter: { field: "response_status_code", value: row.label, label: row.label },
   }));
-  const rest = rows.slice(DASH_OV_SHARE_ROWS).reduce((sum, row) => sum + row.count, 0);
+  const hidden = rows.slice(DASH_OV_SHARE_ROWS).map((row) => ({
+    label: row.label,
+    count: row.count,
+    share: row.count / total,
+    color: row.color,
+    filter: { field: "response_status_code", value: row.label, label: row.label },
+  }));
+  const rest = hidden.reduce((sum, row) => sum + row.count, 0);
   if (rest > 0) {
-    top.push({ label: "Прочее", count: rest, share: rest / total, remainder: true });
+    top.push({ label: "Прочее", count: rest, share: rest / total, remainder: true, more: hidden });
   }
   dashOvMountShares(card.card, top);
   host.append(card.card);
@@ -1610,11 +1812,15 @@ function dashOverviewRender(theme, pack) {
     dashOvMessage(appShare.body, apps.error);
   } else {
     const appRows = dashOvTop(apps.data.items || [], (item) => (item.group && item.group.app_name) || "—");
-    appRows.forEach((row) => {
+    const appFilter = (row) => {
       if (!row.remainder && row.extra && row.extra.group && row.extra.group.app_name) {
         row.filter = { field: "app_name", value: row.extra.group.app_name, label: row.label };
       }
-    });
+      if (row.more) {
+        row.more.forEach(appFilter);
+      }
+    };
+    appRows.forEach(appFilter);
     dashOvMountShares(appShare.card, appRows);
   }
   mid.append(appShare.card);
