@@ -67,6 +67,7 @@ let eventStopped = false;
 let eventExperimental = false;
 let decodeOrigin = "";
 let decodeRange = null;
+let decodeChain = [];
 let decodeWatching = false;
 let decodePointerInSource = false;
 let decodeInteracting = false;
@@ -2139,6 +2140,7 @@ function currentDecodeInput() {
 function hideDecodePop() {
   decodeOrigin = "";
   decodeRange = null;
+  decodeChain = [];
   const host = document.getElementById(DECODE_ID);
   if (host) {
     host.remove();
@@ -2295,6 +2297,7 @@ function showDecodePop(picked) {
   }
   decodeOrigin = picked.text;
   decodeRange = picked.range;
+  decodeChain = [];
   const caption = host.shadowRoot.querySelector(".ptaf-decode-caption");
   const out = host.shadowRoot.querySelector(".ptaf-decode-out");
   const copy = host.shadowRoot.querySelector("[data-decode='copy']");
@@ -2385,6 +2388,15 @@ function runDecode(kind) {
   const out = host.shadowRoot.querySelector(".ptaf-decode-out");
   const copy = host.shadowRoot.querySelector("[data-decode='copy']");
   caption.hidden = false;
+  decodeChain = nextDecodeChain(kind, input);
+  caption.textContent = decodeChain.join(" → ");
+  setPlainText(out, output);
+  out.hidden = false;
+  copy.hidden = false;
+  placeDecodePop(host);
+}
+
+function decodeStepLabel(kind) {
   const captions = {
     base64: "Base64 decode",
     jwt: "JWT decode",
@@ -2393,11 +2405,19 @@ function runDecode(kind) {
     unescape: "JS unescape",
     xml: "Pretty XML",
   };
-  caption.textContent = captions[kind] || "URL Decode";
-  setPlainText(out, output);
-  out.hidden = false;
-  copy.hidden = false;
-  placeDecodePop(host);
+  return captions[kind] || "URL Decode";
+}
+
+function nextDecodeChain(kind, input) {
+  const label = decodeStepLabel(kind);
+  const fragment = outputSelectionText();
+  const host = document.getElementById(DECODE_ID);
+  const out = host && host.shadowRoot && host.shadowRoot.querySelector(".ptaf-decode-out");
+  const shown = out && !out.hidden ? out.textContent : "";
+  if (!decodeChain.length || (fragment && shown && fragment !== shown) || (shown && input !== shown)) {
+    return [label];
+  }
+  return decodeChain.concat(label);
 }
 
 function copyWithTextarea(text) {
