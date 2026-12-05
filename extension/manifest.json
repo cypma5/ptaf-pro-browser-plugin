@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PT AF PRO Browser Extension",
-  "version": "1.0.280",
+  "version": "1.0.281",
   "description": "Добавление и снятие действий в правилах PT AF. Экспорт и импорт правил и событий в JSON. Фильтры событий безопасности.",
   "icons": {
     "16": "icons/icon-16.png",

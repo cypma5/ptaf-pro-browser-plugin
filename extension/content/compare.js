@@ -3032,7 +3032,7 @@ function stopCompare() {
     compareThemeObserver.disconnect();
     compareThemeObserver = null;
   }
-  document.removeEventListener("keydown", onCompareKey);
+  document.removeEventListener("keydown", onCompareKey, true);
   window.removeEventListener("popstate", scheduleCompare);
   const button = document.getElementById(COMPARE_BUTTON_ID);
   if (button) {
@@ -3047,10 +3047,15 @@ function stopCompare() {
 }
 
 function onCompareKey(event) {
-  const host = compareDialogHost();
-  if (event.key !== "Escape" || !host || host.classList.contains("ptaf-mx-compare")) {
+  if (event.key !== "Escape" || compareState.writing) {
     return;
   }
+  const host = compareDialogHost();
+  if (!host) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
   closeCompareDialog();
 }
 
@@ -3120,7 +3125,7 @@ function readExperimentalSetting() {
 }
 
 hookCompareHistory();
-document.addEventListener("keydown", onCompareKey);
+document.addEventListener("keydown", onCompareKey, true);
 watchCompareDom();
 watchCompareTheme();
 readExperimentalSetting();

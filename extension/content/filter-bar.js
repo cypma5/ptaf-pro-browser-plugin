@@ -861,6 +861,18 @@ function filterBarClip(value) {
   return text.length > 180 ? text.slice(0, 180) + "…" : text;
 }
 
+function filterBarVersion() {
+  try {
+    const version = chrome.runtime.getManifest().version;
+    if (document.documentElement && version) {
+      document.documentElement.dataset.ptafFilterBuild = version;
+    }
+    return version || "";
+  } catch (error) {
+    return "";
+  }
+}
+
 function ensureFilterDebugPanel() {
   if (!filterBarTheme) {
     return null;
@@ -910,7 +922,8 @@ function ensureFilterDebugPanel() {
   });
   const actions = filterBarNode("div", "ptaf-fb-debug-actions");
   actions.append(toggle, hide, clear);
-  head.append(filterBarNode("span", "ptaf-fb-debug-title", "Отладка фильтра 1.0.248"), actions);
+  const version = filterBarVersion();
+  head.append(filterBarNode("span", "ptaf-fb-debug-title", version ? `Отладка фильтра ${version}` : "Отладка фильтра"), actions);
   panel.append(head, filterBarNode("pre", "ptaf-fb-debug-log"));
   filterBarTheme.append(panel);
   return panel;
@@ -1430,6 +1443,7 @@ function installFilterRangeBridge() {
   filterBarRangeHooked = true;
   window.addEventListener("message", onFilterRangeMessage);
   askFilterInstall();
+  filterBarVersion();
   if (document.documentElement && document.documentElement.dataset.ptafFilterPage === "1") {
     filterBarBridgeReady = Promise.resolve();
     return filterBarBridgeReady;
@@ -2690,7 +2704,10 @@ function buildFilterBar() {
   const stack = filterBarNode("div", "ptaf-fb-stack");
   stack.append(switcher, bar);
   filterBarTheme.append(stack, pop);
-  filterBarDebug("окно отладки 1.0.248. Нажмите крестик у условия.");
+  const version = filterBarVersion();
+  filterBarDebug(version
+    ? `окно отладки ${version}. Нажмите крестик у условия.`
+    : "окно отладки. Нажмите крестик у условия.");
   filterBarDebug(document.documentElement && document.documentElement.dataset.ptafFilterPage === "1"
     ? "скрипт фильтра на странице"
     : "скрипт фильтра на странице не найден");

@@ -558,9 +558,14 @@
     window.postMessage({ source: "ptaf-filter-bar", debug: line }, window.location.origin);
   }
 
+  function pageBuild() {
+    const root = document.documentElement;
+    return (root && root.dataset.ptafFilterBuild) || "";
+  }
+
   function writeText(text) {
     const info = {
-      build: "1.0.248",
+      build: pageBuild(),
       path: "",
       ok: false,
       input: Boolean(document.querySelector("ptaf-filter-input")),
@@ -612,7 +617,7 @@
         const parent = findComponent("_triggerApply");
         const field = findComponent("handleClearButtonClick");
         postDebug("позже " + summarize({
-          build: "1.0.248",
+          build: pageBuild(),
           path: "peek",
           ok: true,
           before: snapshot(parent, field),
