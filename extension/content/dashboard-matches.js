@@ -8,6 +8,7 @@ let dashMxName = "";
 let dashMxFilter = null;
 let dashMxHidden = [];
 let dashMxAlign = "top";
+let dashMxBesideEnabled = false;
 let dashMxLimit = 1000;
 let dashMxPinApp = false;
 let dashMxPattern = "";
@@ -1347,17 +1348,35 @@ function dashMxApplyFilter(theme, next) {
   dashMatchLoad(theme);
 }
 
+function dashMxBesideOn() {
+  return dashMxBesideEnabled && dashMxAlign === "beside";
+}
+
+function dashMxApplyBesideSetting(enabled) {
+  const next = Boolean(enabled);
+  if (next === dashMxBesideEnabled) {
+    return;
+  }
+  dashMxBesideEnabled = next;
+  if (!dashMxBesideEnabled && dashMxAlign === "beside") {
+    dashMxAlign = "top";
+  }
+  if (dashMxTheme && dashMxActive) {
+    dashMxPaint(dashMxTheme);
+  }
+}
+
 function dashMxSetAlign(theme, align) {
   if (align === "center") {
     dashMxAlign = "center";
-  } else if (align === "beside") {
+  } else if (align === "beside" && dashMxBesideEnabled) {
     dashMxAlign = "beside";
   } else {
     dashMxAlign = "top";
   }
   const board = theme.querySelector(".ptaf-mx-board");
   const graph = theme.querySelector(".ptaf-mx-graph");
-  const beside = dashMxAlign === "beside";
+  const beside = dashMxBesideOn();
   if (board) {
     board.classList.toggle("is-top", dashMxAlign === "top" || beside);
     board.classList.toggle("is-beside", beside);
@@ -1381,7 +1400,7 @@ function dashMxLayoutApps(board) {
   const groups = [...board.querySelectorAll(":scope > .ptaf-mx-group")];
   let apps = board.querySelector(":scope > .ptaf-mx-apps");
   let details = board.querySelector(":scope > .ptaf-mx-details");
-  if (dashMxAlign !== "beside") {
+  if (!dashMxBesideOn()) {
     if (!apps && !details) {
       return;
     }
@@ -1896,11 +1915,14 @@ function dashMxPaint(theme) {
   align.className = "ptaf-mx-align";
   align.setAttribute("role", "group");
   align.setAttribute("aria-label", "Выравнивание");
-  [
+  const modes = [
     ["top", "Сверху"],
     ["center", "По центру"],
-    ["beside", "Отобразить рядом"],
-  ].forEach(([id, label]) => {
+  ];
+  if (dashMxBesideEnabled) {
+    modes.push(["beside", "Отобразить рядом"]);
+  }
+  modes.forEach(([id, label]) => {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.align = id;
@@ -1962,8 +1984,9 @@ function dashMxPaint(theme) {
   layout.className = "ptaf-mx-layout";
   const board = document.createElement("div");
   board.className = "ptaf-mx-board";
-  board.classList.toggle("is-top", dashMxAlign === "top" || dashMxAlign === "beside");
-  board.classList.toggle("is-beside", dashMxAlign === "beside");
+  const beside = dashMxBesideOn();
+  board.classList.toggle("is-top", dashMxAlign === "top" || beside);
+  board.classList.toggle("is-beside", beside);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.classList.add("ptaf-mx-links");
   board.append(svg);
@@ -2121,7 +2144,7 @@ function dashMxPaint(theme) {
   });
   const graph = document.createElement("div");
   graph.className = "ptaf-mx-graph";
-  graph.classList.toggle("is-beside", dashMxAlign === "beside");
+  graph.classList.toggle("is-beside", dashMxBesideOn());
   graph.append(heads, board);
 
   const valuesColumn = document.createElement("aside");
@@ -2477,6 +2500,10 @@ function dashMatchPause() {
 }
 
 globalThis.dashMatchPause = dashMatchPause;
+
+if (typeof pluginSetting === "function") {
+  pluginSetting("matchBeside", false, dashMxApplyBesideSetting);
+}
 
 function dashMatchReload(theme) {
   if (!dashMxActive) {
