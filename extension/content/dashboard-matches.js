@@ -6,6 +6,10 @@ let dashMxCustom = null;
 let dashMxRule = "";
 let dashMxName = "";
 let dashMxFilter = null;
+let dashMxHidden = [];
+let dashMxAlign = "top";
+let dashMxLimit = 1000;
+let dashMxPinApp = false;
 let dashMxPattern = "";
 let dashMxPlace = null;
 let dashMxBusy = false;
@@ -173,21 +177,44 @@ async function dashMxEnsureRule(filter, token) {
   return true;
 }
 
+function dashMxHiddenIds() {
+  return dashMxHidden.map((item) => item.ruleId).filter(Boolean).sort();
+}
+
+function dashMxRequestFilter(filter) {
+  const parts = [];
+  const text = dashMxQueryFilter(filter);
+  if (text) {
+    parts.push(text);
+  }
+  dashMxHiddenIds().forEach((id) => {
+    const clause = dashMxIdClause("rule_id", id);
+    if (clause) {
+      parts.push(clause.replace(" == ", " != "));
+    }
+  });
+  return parts.join(" and ");
+}
+
 function dashMxSampleKey(filter) {
   const custom = dashMxCustom ? `${dashMxCustom.start}\0${dashMxCustom.end}` : "";
+  const hidden = dashMxHiddenIds().join(",");
+  const limit = String(dashMxLimit);
   if (!filter) {
-    return `${dashMxPreset}\0${custom}`;
+    return `${dashMxPreset}\0${custom}\0${hidden}\0${limit}`;
   }
   const level = filter.level === "name" ? "rule" : filter.level;
   const rule = level === "app" ? "" : (filter.ruleId || filter.rule || "");
-  return `${dashMxPreset}\0${custom}\0${level}\0${filter.appId || filter.app || ""}\0${rule}`;
+  return `${dashMxPreset}\0${custom}\0${level}\0${filter.appId || filter.app || ""}\0${rule}\0${hidden}\0${limit}`;
 }
 
-async function dashMxSample(range, token, filterText) {
+async function dashMxSample(range, token, filterText, onProgress) {
   const pageLength = 200;
+  const limit = Math.min(dashMxLimit, 20000);
+  const pages = Math.ceil(limit / pageLength);
   const rows = [];
   let read = 0;
-  for (let page = 0; page < 5; page += 1) {
+  for (let page = 0; page < pages; page += 1) {
     if (token !== dashMxToken || !dashMxActive) {
       return null;
     }
@@ -207,11 +234,77 @@ async function dashMxSample(range, token, filterText) {
     const items = (data && data.items) || [];
     rows.push(...dashMxRows(items));
     read += items.length;
-    if (items.length < pageLength) {
-      return { rows, read, truncated: false, error: "" };
+    if (onProgress) {
+      onProgress(read, limit);
+    }
+    if (items.length < pageLength || read >= limit) {
+      return { rows, read, truncated: items.length === pageLength && read >= limit, error: "" };
     }
   }
   return { rows, read, truncated: true, error: "" };
+}
+
+async function dashMxCountRules(range, token, filterText) {
+  const pageLength = 200;
+  const rules = [];
+  let offset = 0;
+  let total = Infinity;
+  for (let page = 0; page < 100; page += 1) {
+    if (token !== dashMxToken || !dashMxActive) {
+      return null;
+    }
+    const body = {
+      timerange: { start: range.start, end: range.end },
+      groupby: ["app_name", "rule_id", "rule_name"],
+      sort: { key: "count", order: "desc" },
+      page: { offset, length: pageLength },
+    };
+    if (filterText) {
+      body.filter = filterText;
+    }
+    const data = await api("/threats/events/count_query", {
+      method: "POST",
+      body,
+    });
+    const items = (data && data.items) || [];
+    items.forEach((item) => {
+      const group = (item && item.group) || {};
+      const count = Number(item.count) || 0;
+      if (!count) {
+        return;
+      }
+      rules.push({
+        app: group.app_name || "—",
+        appId: "",
+        rule: group.rule_name || "—",
+        ruleId: group.rule_id ? String(group.rule_id) : "",
+        count,
+      });
+    });
+    const reported = Number(data && data.total);
+    if (Number.isFinite(reported)) {
+      total = reported;
+    }
+    offset += items.length;
+    if (!items.length || items.length < pageLength || offset >= total) {
+      return { rules, truncated: offset < total };
+    }
+  }
+  return { rules, truncated: true };
+}
+
+function dashMxAppsFromRules(rules) {
+  const counts = new Map();
+  rules.forEach((rule) => {
+    const current = counts.get(rule.app) || { name: rule.app, appId: rule.appId || "", count: 0 };
+    current.count += rule.count;
+    if (!current.appId && rule.appId) {
+      current.appId = rule.appId;
+    }
+    counts.set(rule.app, current);
+  });
+  return [...counts.values()]
+    .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name, "ru"));
 }
 
 function dashMxApps(rows) {
@@ -353,8 +446,12 @@ function dashMxDecode(param) {
   if (!text.startsWith("http.")) {
     return null;
   }
-  const last = text.split(".").pop();
-  const skip = DASH_MX_DECODERS[last];
+  let skip = "";
+  text.split(".").forEach((token) => {
+    if (DASH_MX_DECODERS[token]) {
+      skip = DASH_MX_DECODERS[token];
+    }
+  });
   if (!skip) {
     return { error: `Ключ ${text} не задаёт пропускаемую часть` };
   }
@@ -634,6 +731,54 @@ async function dashMxReadSkipHome(home) {
   return { title: home.title, items: skip, note: "" };
 }
 
+function dashMxSkipPairs(templateItems, policyItems) {
+  const used = new Set();
+  const pairs = [];
+  templateItems.forEach((item) => {
+    const match = policyItems.findIndex((other, index) => !used.has(index) && dashMxSkipSame(item, other));
+    if (match >= 0) {
+      used.add(match);
+      pairs.push({ template: item, policy: policyItems[match], same: true });
+      return;
+    }
+    pairs.push({ template: item, policy: null, same: false });
+  });
+  policyItems.forEach((item, index) => {
+    if (!used.has(index)) {
+      pairs.push({ template: null, policy: item, same: false });
+    }
+  });
+  return pairs;
+}
+
+function dashMxSkipCell(item, place, same) {
+  if (!item) {
+    const gap = document.createElement("div");
+    gap.className = "ptaf-mx-skip-gap";
+    gap.textContent = "Нет";
+    return gap;
+  }
+  const row = dashMxSkipRow(item, place);
+  row.classList.add(same ? "is-same" : "is-only");
+  return row;
+}
+
+function dashMxSkipHead(group) {
+  const head = document.createElement("div");
+  head.className = "ptaf-mx-skip-head";
+  const title = document.createElement("p");
+  title.className = "ptaf-mx-skip-where";
+  title.textContent = group && group.title ? group.title : "";
+  head.append(title);
+  if (group && group.note) {
+    const note = document.createElement("p");
+    note.className = "ptaf-mx-empty";
+    note.textContent = group.note;
+    head.append(note);
+  }
+  return head;
+}
+
 function dashMxPaintSkips(host, cache, place) {
   host.replaceChildren();
   const title = document.createElement("h3");
@@ -646,7 +791,262 @@ function dashMxPaintSkips(host, cache, place) {
     host.append(note);
     return;
   }
-  host.append(dashMxSkipGroup(cache.policy, place), dashMxSkipGroup(cache.template, place));
+  const template = cache.template || { title: "Шаблон", items: [], note: "" };
+  const policy = cache.policy || { title: "Правило политики", items: [], note: "" };
+  const templateItems = Array.isArray(template.items) ? template.items.filter((item) => item && typeof item === "object") : [];
+  const policyItems = Array.isArray(policy.items) ? policy.items.filter((item) => item && typeof item === "object") : [];
+  const board = document.createElement("div");
+  board.className = "ptaf-mx-skip-board";
+  board.append(dashMxSkipHead(template), dashMxSkipHead(policy));
+  const pairs = dashMxSkipPairs(templateItems, policyItems);
+  if (!pairs.length) {
+    const empty = document.createElement("p");
+    empty.className = "ptaf-mx-empty";
+    empty.textContent = "Пока нет";
+    board.append(empty);
+  }
+  pairs.forEach((pair) => {
+    board.append(
+      dashMxSkipCell(pair.template, place, pair.same),
+      dashMxSkipCell(pair.policy, place, pair.same)
+    );
+  });
+  host.append(board);
+}
+
+let dashMxTheme = null;
+let dashMxLogLines = [];
+let dashMxLogSeen = 0;
+let dashMxCompareToken = 0;
+let dashMxCompareKey = "";
+let dashMxCompareSlot = null;
+
+function dashMxCompareKeyOf(rule) {
+  return rule && rule.app && rule.rule ? `${rule.app}\0${rule.rule}` : "";
+}
+
+function dashMxTakeCompare(rule) {
+  const key = dashMxCompareKeyOf(rule);
+  const slot = dashMxCompareSlot;
+  if (!key || key !== dashMxCompareKey || !slot || !slot.isConnected) {
+    return null;
+  }
+  slot.remove();
+  dashMxLog("правило то же, шаблон и политику заново не читаю");
+  return slot;
+}
+
+function dashMxLog(message) {
+  const now = new Date();
+  const stamp = String(now.getMinutes()).padStart(2, "0") + ":"
+    + String(now.getSeconds()).padStart(2, "0") + "."
+    + String(now.getMilliseconds()).padStart(3, "0");
+  dashMxLogLines.push(`${stamp}  ${message}`);
+  if (dashMxLogLines.length > 200) {
+    const dropped = dashMxLogLines.length - 200;
+    dashMxLogLines.splice(0, dropped);
+    dashMxLogSeen = Math.max(0, dashMxLogSeen - dropped);
+  }
+  try {
+    dashMxLogSync();
+  } catch (error) {
+    // Строка уже сохранена, сбой отрисовки лога не должен останавливать сравнение.
+  }
+}
+
+function dashMxLogPanel() {
+  if (!dashMxTheme) {
+    return null;
+  }
+  let panel = dashMxTheme.querySelector(".ptaf-mx-log");
+  if (panel) {
+    return panel;
+  }
+  panel = document.createElement("div");
+  panel.className = "ptaf-fb-debug ptaf-mx-log is-collapsed";
+  const head = document.createElement("div");
+  head.className = "ptaf-fb-debug-head";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "ptaf-fb-debug-toggle";
+  toggle.textContent = "Лог";
+  toggle.setAttribute("aria-expanded", "false");
+  const count = document.createElement("span");
+  count.className = "ptaf-fb-debug-count";
+  count.hidden = true;
+  count.textContent = "0";
+  toggle.append(count);
+  toggle.addEventListener("click", () => {
+    const open = panel.classList.toggle("is-open");
+    panel.classList.toggle("is-collapsed", !open);
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      dashMxLogSeen = dashMxLogLines.length;
+      count.hidden = true;
+      count.textContent = "0";
+      const body = panel.querySelector(".ptaf-fb-debug-log");
+      if (body) {
+        body.scrollTop = body.scrollHeight;
+      }
+    }
+  });
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.className = "ptaf-fb-debug-clear";
+  clear.textContent = "Очистить";
+  clear.addEventListener("click", () => {
+    dashMxLogLines.length = 0;
+    dashMxLogSeen = 0;
+    dashMxLogSync();
+  });
+  const hide = document.createElement("button");
+  hide.type = "button";
+  hide.className = "ptaf-fb-debug-hide";
+  hide.textContent = "Скрыть";
+  hide.addEventListener("click", () => {
+    panel.classList.remove("is-open");
+    panel.classList.add("is-collapsed");
+    toggle.setAttribute("aria-expanded", "false");
+  });
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "ptaf-fb-debug-copy";
+  copy.textContent = "Скопировать лог";
+  copy.addEventListener("click", () => {
+    const text = dashMxLogLines.join("\n");
+    const finish = (ok) => {
+      copy.textContent = ok ? "Скопировано" : "Не удалось";
+      setTimeout(() => {
+        if (copy.isConnected) {
+          copy.textContent = "Скопировать лог";
+        }
+      }, 1200);
+    };
+    if (!text) {
+      copy.textContent = "Пусто";
+      setTimeout(() => {
+        if (copy.isConnected) {
+          copy.textContent = "Скопировать лог";
+        }
+      }, 1200);
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => finish(true)).catch(() => {
+        finish(typeof copyWithTextarea === "function" && copyWithTextarea(text));
+      });
+      return;
+    }
+    finish(typeof copyWithTextarea === "function" && copyWithTextarea(text));
+  });
+  const actions = document.createElement("div");
+  actions.className = "ptaf-fb-debug-actions";
+  actions.append(toggle, hide, copy, clear);
+  const title = document.createElement("span");
+  title.className = "ptaf-fb-debug-title";
+  title.textContent = "Лог сравнения";
+  head.append(title, actions);
+  const body = document.createElement("pre");
+  body.className = "ptaf-fb-debug-log";
+  panel.append(head, body);
+  dashMxTheme.append(panel);
+  return panel;
+}
+
+function dashMxLogSync() {
+  const panel = dashMxLogPanel();
+  if (!panel) {
+    return;
+  }
+  const log = panel.querySelector(".ptaf-fb-debug-log");
+  if (log) {
+    log.textContent = dashMxLogLines.length ? `${dashMxLogLines.join("\n")}\n` : "";
+    log.scrollTop = log.scrollHeight;
+  }
+  const count = panel.querySelector(".ptaf-fb-debug-count");
+  if (!count) {
+    return;
+  }
+  const fresh = Math.max(0, dashMxLogLines.length - dashMxLogSeen);
+  count.textContent = String(fresh);
+  count.hidden = !panel.classList.contains("is-collapsed") || fresh === 0;
+}
+
+async function dashMxMountCompare(host, rule) {
+  dashMxCompareSlot = host;
+  dashMxCompareKey = dashMxCompareKeyOf(rule);
+  if (!host) {
+    return;
+  }
+  host.replaceChildren();
+  if (!rule || !rule.rule) {
+    const note = document.createElement("p");
+    note.className = "ptaf-mx-empty";
+    note.textContent = "Выберите правило, чтобы сравнить его с шаблоном.";
+    host.append(note);
+    return;
+  }
+  if (typeof openComparePanel !== "function") {
+    const note = document.createElement("p");
+    note.className = "ptaf-mx-empty";
+    note.textContent = "Сравнение правила недоступно.";
+    host.append(note);
+    return;
+  }
+  const token = dashMxCompareToken + 1;
+  dashMxCompareToken = token;
+  let version = "";
+  try {
+    version = chrome.runtime.getManifest().version;
+  } catch (error) {
+    version = "";
+  }
+  dashMxLog(`сравнение «${rule.rule}», приложение «${rule.app}»${version ? `, версия ${version}` : ""}`);
+  const note = document.createElement("p");
+  note.className = "ptaf-mx-empty";
+  note.textContent = "Читаем сравнение…";
+  host.append(note);
+  try {
+    const homes = await dashMxSkipHomes(rule.app, rule.rule);
+    if (token !== dashMxCompareToken || !host.isConnected) {
+      dashMxLog("поиск правила прерван: дашборд уже читает другое");
+      return;
+    }
+    const path = homes.policy && homes.policy.path ? homes.policy.path : "";
+    dashMxLog(`правило политики: ${path || "нет пути"}`);
+    if (homes.template && homes.template.path) {
+      dashMxLog(`правило шаблона: ${homes.template.path}`);
+    } else if (homes.template && homes.template.note) {
+      dashMxLog(`шаблон: ${homes.template.note}`);
+    }
+    const found = path.match(/\/config\/policies\/([^/]+)\/rules\/([^/]+)$/);
+    if (!found) {
+      throw new Error("Не удалось найти правило политики");
+    }
+    host.replaceChildren();
+    dashMxLog("открываем сравнение");
+    const opened = openComparePanel(host, {
+      kind: "policy",
+      entityId: found[1],
+      ruleRef: found[2],
+    });
+    if (!opened && host.isConnected && !host.childElementCount) {
+      const fail = document.createElement("p");
+      fail.className = "ptaf-mx-empty";
+      fail.textContent = "Сравнение сейчас занято записью.";
+      host.append(fail);
+    }
+  } catch (error) {
+    if (token !== dashMxCompareToken || !host.isConnected) {
+      return;
+    }
+    host.replaceChildren();
+    const fail = document.createElement("p");
+    fail.className = "ptaf-mx-empty";
+    fail.textContent = error && error.message ? error.message : "Не удалось открыть сравнение";
+    dashMxLog(`ошибка: ${fail.textContent}`);
+    host.append(fail);
+  }
 }
 
 async function dashMxFillSkips(host, rule, place) {
@@ -734,12 +1134,12 @@ function dashMxSameFilter(next) {
     && filter.name === next.name;
 }
 
-function dashMxLimits() {
+function dashMxLimits(appCount) {
   const level = dashMxFilter && dashMxFilter.level;
   if (level === "name" || level === "rule") {
     return { rules: 1, names: 40 };
   }
-  if (level === "app") {
+  if (level === "app" || appCount < 2) {
     return { rules: 40, names: 5 };
   }
   return { rules: 5, names: 5 };
@@ -759,12 +1159,121 @@ function dashMxFilterText() {
   return `Связи «${filter.name}»`;
 }
 
+function dashMxClearSelection() {
+  dashMxFilter = null;
+  dashMxRule = "";
+  dashMxName = "";
+  dashMxValueCache = null;
+}
+
+function dashMxResetFilters(theme) {
+  dashMxClearSelection();
+  dashMxHidden = [];
+  dashMxPinApp = false;
+  if (theme) {
+    dashMatchLoad(theme);
+  }
+}
+
+function dashMxReleaseChip(theme, kind, ruleId) {
+  if (kind === "hidden") {
+    dashMxHidden = dashMxHidden.filter((item) => item.ruleId !== ruleId);
+    dashMatchLoad(theme);
+    return;
+  }
+  const filter = dashMxFilter;
+  if (!filter) {
+    return;
+  }
+  if (kind === "app") {
+    dashMxClearSelection();
+  } else if (kind === "rule") {
+    dashMxFilter = {
+      level: "app",
+      app: filter.app,
+      appId: filter.appId || "",
+      rule: "",
+      ruleId: "",
+      eventId: "",
+      name: "",
+      source: "",
+      param: "",
+    };
+    dashMxRule = "";
+    dashMxName = "";
+    dashMxValueCache = null;
+  } else if (kind === "name" && filter.level === "name") {
+    dashMxFilter = dashMxParentFilter(filter);
+    dashMxRule = "";
+    dashMxName = "";
+    dashMxValueCache = null;
+  }
+  dashMatchLoad(theme);
+}
+
+function dashMxChip(name, op, value, onRemove) {
+  const chip = document.createElement("div");
+  chip.className = "ptaf-fb-chip";
+  const nameNode = document.createElement("span");
+  nameNode.className = "ptaf-fb-chip-name";
+  nameNode.textContent = name;
+  const opNode = document.createElement("span");
+  opNode.className = "ptaf-fb-chip-op";
+  opNode.textContent = op;
+  const valueNode = document.createElement("span");
+  valueNode.className = "ptaf-fb-chip-value";
+  valueNode.textContent = value;
+  valueNode.title = value;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "ptaf-fb-chip-x";
+  close.setAttribute("aria-label", "Снять");
+  close.textContent = "×";
+  close.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onRemove();
+  });
+  chip.append(nameNode, opNode, valueNode, close);
+  return chip;
+}
+
+function dashMxFilterChips(theme) {
+  const bar = document.createElement("div");
+  bar.className = "ptaf-mx-filters";
+  const filter = dashMxFilter;
+  if (filter) {
+    bar.append(dashMxChip("Приложение", "==", filter.app, () => dashMxReleaseChip(theme, "app")));
+    if (filter.level === "rule" || filter.level === "name") {
+      bar.append(dashMxChip("Правило", "==", filter.rule, () => dashMxReleaseChip(theme, "rule")));
+    }
+    if (filter.level === "name" && filter.name) {
+      bar.append(dashMxChip("Matched name", "==", filter.name, () => dashMxReleaseChip(theme, "name")));
+    }
+  }
+  dashMxHidden.forEach((item) => {
+    const label = item.app && item.app !== "—" ? `${item.app} / ${item.rule}` : item.rule;
+    bar.append(dashMxChip("Правило", "≠", label, () => dashMxReleaseChip(theme, "hidden", item.ruleId)));
+  });
+  if (!bar.childElementCount) {
+    return null;
+  }
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.className = "ptaf-mx-hide-restore";
+  reset.textContent = "Сбросить все фильтры";
+  reset.addEventListener("click", () => dashMxResetFilters(theme));
+  bar.append(reset);
+  return bar;
+}
+
 function dashMxSyncChrome(theme) {
   const clear = theme.querySelector(".ptaf-dash-clear");
   const note = theme.querySelector(".ptaf-dash-filter");
-  const on = Boolean(dashMxFilter);
+  const on = Boolean(dashMxFilter) || dashMxHidden.length > 0;
   if (clear) {
     clear.hidden = !on;
+    clear.textContent = "Сбросить все фильтры";
   }
   if (note) {
     note.hidden = !on;
@@ -789,9 +1298,41 @@ function dashMxFocusName(rows, filter) {
   };
 }
 
+function dashMxParentFilter(filter) {
+  if (!filter || filter.level === "app") {
+    return null;
+  }
+  if (filter.level === "name") {
+    return {
+      level: "rule",
+      app: filter.app,
+      appId: filter.appId || "",
+      rule: filter.rule,
+      ruleId: filter.ruleId || "",
+      eventId: filter.eventId || "",
+      name: "",
+      source: "",
+      param: "",
+    };
+  }
+  return {
+    level: "app",
+    app: filter.app,
+    appId: filter.appId || "",
+    rule: "",
+    ruleId: "",
+    eventId: "",
+    name: "",
+    source: "",
+    param: "",
+  };
+}
+
 function dashMxApplyFilter(theme, next) {
-  if (dashMxSameFilter(next)) {
-    dashMxFilter = null;
+  const same = dashMxSameFilter(next);
+  dashMxPinApp = !same && next.level === "app";
+  if (same) {
+    dashMxFilter = dashMxParentFilter(dashMxFilter);
     dashMxRule = "";
     dashMxName = "";
     dashMxValueCache = null;
@@ -804,6 +1345,104 @@ function dashMxApplyFilter(theme, next) {
     }
   }
   dashMatchLoad(theme);
+}
+
+function dashMxSetAlign(theme, align) {
+  if (align === "center") {
+    dashMxAlign = "center";
+  } else if (align === "beside") {
+    dashMxAlign = "beside";
+  } else {
+    dashMxAlign = "top";
+  }
+  const board = theme.querySelector(".ptaf-mx-board");
+  const graph = theme.querySelector(".ptaf-mx-graph");
+  const beside = dashMxAlign === "beside";
+  if (board) {
+    board.classList.toggle("is-top", dashMxAlign === "top" || beside);
+    board.classList.toggle("is-beside", beside);
+    dashMxLayoutApps(board);
+    requestAnimationFrame(() => dashMxDraw(board));
+  }
+  if (graph) {
+    graph.classList.toggle("is-beside", beside);
+  }
+  theme.querySelectorAll(".ptaf-mx-align button").forEach((button) => {
+    const on = button.dataset.align === dashMxAlign;
+    button.classList.toggle("is-on", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
+
+function dashMxLayoutApps(board) {
+  if (!board) {
+    return;
+  }
+  const groups = [...board.querySelectorAll(":scope > .ptaf-mx-group")];
+  let apps = board.querySelector(":scope > .ptaf-mx-apps");
+  let details = board.querySelector(":scope > .ptaf-mx-details");
+  if (dashMxAlign !== "beside") {
+    if (!apps && !details) {
+      return;
+    }
+    groups.forEach((group) => {
+      const id = group.dataset.appCard;
+      if (!id) {
+        return;
+      }
+      const card = apps && apps.querySelector(`.ptaf-mx-card[data-id="${CSS.escape(id)}"]`);
+      const bands = details && details.querySelector(`.ptaf-mx-bands[data-home="${CSS.escape(id)}"]`);
+      if (card) {
+        group.append(card);
+      }
+      if (bands) {
+        group.append(bands);
+      }
+    });
+    if (apps) {
+      apps.remove();
+    }
+    if (details) {
+      details.remove();
+    }
+    return;
+  }
+  if (!apps) {
+    apps = document.createElement("div");
+    apps.className = "ptaf-mx-apps";
+    details = document.createElement("div");
+    details.className = "ptaf-mx-details";
+    board.append(apps, details);
+  }
+  groups.forEach((group) => {
+    const id = group.dataset.appCard || "";
+    const card = group.querySelector(":scope > .ptaf-mx-card.is-app");
+    const bands = group.querySelector(":scope > .ptaf-mx-bands");
+    if (card) {
+      apps.append(card);
+    }
+    if (bands) {
+      if (id) {
+        bands.dataset.home = id;
+      }
+      details.append(bands);
+    }
+  });
+}
+
+function dashMxPinApplication(root) {
+  if (!dashMxPinApp) {
+    return;
+  }
+  dashMxPinApp = false;
+  const card = root.querySelector(".ptaf-mx-card.is-app.is-filter");
+  if (!card) {
+    return;
+  }
+  const bar = root.querySelector(".ptaf-mx-filters");
+  const stick = bar ? bar.offsetHeight : 0;
+  const top = card.getBoundingClientRect().top - root.getBoundingClientRect().top + root.scrollTop - stick - 4;
+  root.scrollTop = Math.max(0, top);
 }
 
 function dashMxBusyNote(theme, text) {
@@ -832,6 +1471,38 @@ function dashMxBusyNote(theme, text) {
   toolbar.append(note);
 }
 
+function dashMxHideRule(theme, rule) {
+  const ruleId = rule && rule.ruleId ? String(rule.ruleId) : "";
+  if (!ruleId || dashMxHidden.some((item) => item.ruleId === ruleId)) {
+    return;
+  }
+  dashMxHidden.push({
+    app: rule.app || "",
+    rule: rule.rule || "",
+    ruleId,
+  });
+  const selected = dashMxFilter
+    && (dashMxFilter.level === "rule" || dashMxFilter.level === "name")
+    && (dashMxFilter.ruleId === ruleId || (dashMxFilter.app === rule.app && dashMxFilter.rule === rule.rule));
+  if (selected) {
+    dashMxFilter = {
+      level: "app",
+      app: dashMxFilter.app,
+      appId: dashMxFilter.appId || rule.appId || "",
+      rule: "",
+      ruleId: "",
+      eventId: "",
+      name: "",
+      source: "",
+      param: "",
+    };
+    dashMxRule = "";
+    dashMxName = "";
+    dashMxValueCache = null;
+  }
+  dashMatchLoad(theme);
+}
+
 function dashMxCard(id, title, count, color) {
   const card = document.createElement("article");
   card.className = "ptaf-mx-card";
@@ -848,7 +1519,7 @@ function dashMxCard(id, title, count, color) {
   return card;
 }
 
-function dashMxValues(body, values, trace) {
+function dashMxValues(body, values, trace, onUse) {
   body.replaceChildren();
   dashMxRowTrace = new WeakMap();
   if (!dashMxName) {
@@ -917,6 +1588,19 @@ function dashMxValues(body, values, trace) {
     const count = document.createElement("b");
     count.textContent = item.count.toLocaleString("ru");
     row.append(text, count);
+    if (item.value && onUse) {
+      const use = document.createElement("button");
+      use.type = "button";
+      use.className = "ptaf-mx-use";
+      use.textContent = "В PCRE";
+      use.title = "Подставить это значение в PCRE как точное совпадение";
+      use.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onUse(item.value);
+      });
+      row.append(use);
+    }
     list.append(row);
   });
   body.append(list);
@@ -1147,11 +1831,20 @@ function dashMxHighlight(board, id) {
 }
 
 function dashMxPaint(theme) {
+  dashMxTheme = theme;
   const root = theme.querySelector(".ptaf-dash-match");
   if (!root) {
     return;
   }
+  const skipRule = dashMxFilter && (dashMxFilter.level === "rule" || dashMxFilter.level === "name")
+    ? { app: dashMxFilter.app, rule: dashMxFilter.rule }
+    : null;
+  const keptCompare = dashMxTakeCompare(skipRule);
   root.replaceChildren();
+  const chips = dashMxFilterChips(theme);
+  if (chips) {
+    root.append(chips);
+  }
   const toolbar = document.createElement("div");
   toolbar.className = "ptaf-mx-toolbar";
   const periodHost = document.createElement("div");
@@ -1169,15 +1862,61 @@ function dashMxPaint(theme) {
       dashMxCustom = value;
     },
   }, () => {
-    dashMxFilter = null;
-    dashMxRule = "";
-    dashMxName = "";
-    dashMxValueCache = null;
     dashMatchLoad(theme);
   });
   toolbar.append(periodHost);
+  const limitLabel = document.createElement("label");
+  limitLabel.className = "ptaf-mx-limit";
+  limitLabel.append(document.createTextNode("События"));
+  const limit = document.createElement("select");
+  [
+    [1000, "1 000"],
+    [10000, "10 000"],
+    [20000, "20 000"],
+  ].forEach(([value, text]) => {
+    const option = document.createElement("option");
+    option.value = String(value);
+    option.textContent = text;
+    if (dashMxLimit === value) {
+      option.selected = true;
+    }
+    limit.append(option);
+  });
+  limit.addEventListener("change", () => {
+    const next = Math.min(Number(limit.value) || 0, 20000);
+    if (!next || next === dashMxLimit) {
+      return;
+    }
+    dashMxLimit = next;
+    dashMatchLoad(theme);
+  });
+  limitLabel.append(limit);
+  toolbar.append(limitLabel);
+  const align = document.createElement("div");
+  align.className = "ptaf-mx-align";
+  align.setAttribute("role", "group");
+  align.setAttribute("aria-label", "Выравнивание");
+  [
+    ["top", "Сверху"],
+    ["center", "По центру"],
+    ["beside", "Отобразить рядом"],
+  ].forEach(([id, label]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.align = id;
+    button.textContent = label;
+    const on = dashMxAlign === id;
+    button.classList.toggle("is-on", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+    button.addEventListener("click", () => dashMxSetAlign(theme, id));
+    align.append(button);
+  });
+  toolbar.append(align);
 
-  const apps = dashMxApps(dashMxCache.rows || []);
+  const census = dashMxCache.rules;
+  const apps = census && Array.isArray(census.rules)
+    ? dashMxAppsFromRules(census.rules)
+    : dashMxApps(dashMxCache.rows || []);
   const note = document.createElement("p");
   note.className = "ptaf-mx-note";
   if (dashMxCache.error) {
@@ -1186,10 +1925,14 @@ function dashMxPaint(theme) {
     note.textContent = dashMxValueCache.error;
   } else if (dashMxFilter && dashMxFilter.level === "name" && dashMxValueCache && dashMxValueCache.truncated) {
     note.textContent = `По последним ${dashMxValueCache.read} событиям этого совпадения`;
-  } else if (dashMxCache.truncated) {
+  } else if (dashMxFilter && dashMxFilter.level !== "app" && dashMxCache.truncated) {
+    note.textContent = `По последним ${dashMxCache.read} событиям правила`;
+  } else if (!dashMxCache.rules && dashMxCache.truncated) {
     note.textContent = dashMxFilter
       ? `По последним ${dashMxCache.read} событиям фильтра`
       : `По последним ${dashMxCache.read} событиям периода`;
+  } else if (dashMxCache.rules && dashMxCache.rules.truncated) {
+    note.textContent = "Показаны не все правила: групп слишком много";
   }
   if (note.textContent) {
     toolbar.append(note);
@@ -1206,17 +1949,21 @@ function dashMxPaint(theme) {
   }
   const shownApps = dashMxFilter ? apps.filter((item) => item.name === dashMxFilter.app) : apps;
   if (!shownApps.length) {
-    status.textContent = "За период нет событий с Matched names";
+    status.textContent = dashMxHidden.length
+      ? "Скрыты все правила с событиями"
+      : "За период нет событий с Matched names";
     root.append(status);
     dashMxSyncChrome(theme);
     return;
   }
-  const limits = dashMxLimits();
+  const limits = dashMxLimits(shownApps.length);
 
   const layout = document.createElement("div");
   layout.className = "ptaf-mx-layout";
   const board = document.createElement("div");
   board.className = "ptaf-mx-board";
+  board.classList.toggle("is-top", dashMxAlign === "top" || dashMxAlign === "beside");
+  board.classList.toggle("is-beside", dashMxAlign === "beside");
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.classList.add("ptaf-mx-links");
   board.append(svg);
@@ -1229,7 +1976,7 @@ function dashMxPaint(theme) {
     const press = () => dashMxApplyFilter(theme, next);
     card.addEventListener("click", press);
     card.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" && event.key !== " ") {
+      if (event.target !== card || (event.key !== "Enter" && event.key !== " ")) {
         return;
       }
       event.preventDefault();
@@ -1247,6 +1994,7 @@ function dashMxPaint(theme) {
     const appId = `app-${appIndex}`;
     const appCard = dashMxCard(appId, application.name, application.count, DASH_MX_COLORS[0]);
     appCard.classList.add("is-app");
+    group.dataset.appCard = appId;
     bind(appCard, {
       level: "app",
       app: application.name,
@@ -1260,10 +2008,26 @@ function dashMxPaint(theme) {
     const bands = document.createElement("div");
     bands.className = "ptaf-mx-bands";
     let rules = dashMxTree(dashMxCache.rows || [], application.name);
+    if (census && Array.isArray(census.rules)) {
+      const sampled = new Map(rules.map((rule) => [rule.rule, rule]));
+      rules = census.rules
+        .filter((item) => item.app === application.name)
+        .map((item) => {
+          const found = sampled.get(item.rule);
+          return {
+            rule: item.rule,
+            ruleId: item.ruleId || (found && found.ruleId) || "",
+            eventId: found && found.eventId ? found.eventId : "",
+            count: item.count,
+            names: found ? found.names : [],
+          };
+        });
+    }
     if (dashMxFilter && dashMxFilter.app === application.name && dashMxFilter.level !== "app") {
       rules = rules.filter((rule) => rule.rule === dashMxFilter.rule);
     }
-    rules.slice(0, limits.rules).forEach((rule, ruleIndex) => {
+    const listed = census && Array.isArray(census.rules) ? rules : rules.slice(0, limits.rules);
+    listed.forEach((rule, ruleIndex) => {
       const color = DASH_MX_COLORS[ruleIndex % DASH_MX_COLORS.length];
       const band = document.createElement("section");
       band.className = "ptaf-mx-band";
@@ -1271,7 +2035,7 @@ function dashMxPaint(theme) {
       const ruleCard = dashMxCard(ruleId, rule.rule, rule.count, color);
       ruleCard.dataset.from = appId;
       ruleCard.dataset.color = color;
-      bind(ruleCard, {
+      const ruleFilter = {
         level: "rule",
         app: application.name,
         appId: application.appId || "",
@@ -1281,7 +2045,21 @@ function dashMxPaint(theme) {
         name: "",
         source: "",
         param: "",
-      });
+      };
+      bind(ruleCard, ruleFilter);
+      if (rule.ruleId) {
+        const hide = document.createElement("button");
+        hide.type = "button";
+        hide.className = "ptaf-mx-hide";
+        hide.textContent = "Скрыть";
+        hide.title = "Убрать правило из выборки, чтобы увидеть события других правил";
+        hide.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          dashMxHideRule(theme, ruleFilter);
+        });
+        ruleCard.append(hide);
+      }
       const names = document.createElement("div");
       names.className = "ptaf-mx-names";
       let list = rule.names.slice(0, limits.names);
@@ -1333,6 +2111,7 @@ function dashMxPaint(theme) {
     group.append(appCard, bands);
     board.append(group);
   });
+  dashMxLayoutApps(board);
   const heads = document.createElement("div");
   heads.className = "ptaf-mx-heads";
   ["Приложение", "Правила", "Matched names"].forEach((title) => {
@@ -1342,6 +2121,7 @@ function dashMxPaint(theme) {
   });
   const graph = document.createElement("div");
   graph.className = "ptaf-mx-graph";
+  graph.classList.toggle("is-beside", dashMxAlign === "beside");
   graph.append(heads, board);
 
   const valuesColumn = document.createElement("aside");
@@ -1374,7 +2154,10 @@ function dashMxPaint(theme) {
     }
     dashMxPattern = pattern.value;
     const trace = dashMxCompile(dashMxPattern.trim());
-    const message = dashMxValues(valuesBody, chosen ? chosen.values : [], trace);
+    const message = dashMxValues(valuesBody, chosen ? chosen.values : [], trace, (value) => {
+      pattern.value = `^${dashMxEscapeQuoted(value)}$`;
+      refreshPattern();
+    });
     patternError.textContent = message;
     pattern.classList.toggle("is-bad", Boolean(message));
     patternError.hidden = !message;
@@ -1415,7 +2198,9 @@ function dashMxPaint(theme) {
         setSkipStatus(await dashMxWriteSkip(target), false);
         choices.hidden = true;
         dashMxSkipCache = null;
-        dashMxFillSkips(skipList, skipRule, dashMxPlace);
+        if (compareHost && compareHost.isConnected && typeof loadCompare === "function") {
+          loadCompare(compareHost);
+        }
       } catch (error) {
         setSkipStatus(error && error.message ? error.message : "Не удалось записать", true);
       }
@@ -1451,14 +2236,18 @@ function dashMxPaint(theme) {
     setSkipStatus(`${hint}Значение — выражение из поля PCRE.`, false);
     choices.hidden = !choices.hidden;
   });
-  const skipList = document.createElement("div");
-  skipList.className = "ptaf-mx-skip-list";
-  const skipRule = dashMxFilter && (dashMxFilter.level === "rule" || dashMxFilter.level === "name")
-    ? { app: dashMxFilter.app, rule: dashMxFilter.rule }
-    : null;
-  skipBox.append(skipList, create, choices, skipStatus);
-  dashMxFillSkips(skipList, skipRule, dashMxPlace);
-  valuesColumn.append(valuesTitle, patternLabel, rail, patternError, skipBox, valuesBody);
+  skipBox.append(create, choices, skipStatus);
+  const skipsColumn = keptCompare || document.createElement("div");
+  if (!keptCompare) {
+    skipsColumn.className = "ptaf-mx-skips";
+  }
+  const matchColumn = document.createElement("div");
+  matchColumn.className = "ptaf-mx-match";
+  matchColumn.append(valuesTitle, patternLabel, skipBox, rail, patternError, valuesBody);
+  valuesColumn.append(matchColumn, skipsColumn);
+  if (!keptCompare) {
+    dashMxMountCompare(skipsColumn, skipRule);
+  }
   valuesBody.addEventListener("pointerover", (event) => {
     const row = event.target.closest(".ptaf-mx-value");
     if (!row) {
@@ -1532,7 +2321,10 @@ function dashMxPaint(theme) {
     dashMxResize.disconnect();
   }
   const draw = () => dashMxDraw(board);
-  requestAnimationFrame(() => requestAnimationFrame(draw));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    draw();
+    dashMxPinApplication(root);
+  }));
   if (typeof ResizeObserver === "function") {
     dashMxResize = new ResizeObserver(draw);
     dashMxResize.observe(board);
@@ -1573,11 +2365,44 @@ async function dashMatchLoad(theme) {
       return;
     }
     if (!reuseTree) {
-      treeSample = await dashMxSample(dashMxRange(), token, dashMxQueryFilter(treeFilter));
-      if (!treeSample) {
+      const filterText = dashMxRequestFilter(treeFilter);
+      const needRules = !treeFilter || treeFilter.level === "app";
+      const counted = needRules
+        ? dashMxCountRules(dashMxRange(), token, filterText).catch(() => null)
+        : Promise.resolve(null);
+      const report = (read, total) => {
+        if (token !== dashMxToken || !dashMxActive) {
+          return;
+        }
+        dashMxBusyNote(theme, `Читаем события… ${read.toLocaleString("ru")} из ${total.toLocaleString("ru")}`);
+      };
+      const sampled = await dashMxSample(dashMxRange(), token, filterText, report);
+      const ruleCensus = await counted;
+      if (!sampled) {
         return;
       }
+      treeSample = sampled;
       treeSample.key = treeKey;
+      if (ruleCensus) {
+        const appIds = new Map();
+        treeSample.rows.forEach((row) => {
+          if (row.app && row.appId && !appIds.has(row.app)) {
+            appIds.set(row.app, row.appId);
+          }
+        });
+        if (treeFilter && treeFilter.app && treeFilter.appId) {
+          appIds.set(treeFilter.app, treeFilter.appId);
+        }
+        ruleCensus.rules.forEach((rule) => {
+          if (!rule.appId) {
+            rule.appId = appIds.get(rule.app) || "";
+          }
+          if (rule.ruleId) {
+            dashMxRememberRule(rule, rule.ruleId);
+          }
+        });
+        treeSample.rules = ruleCensus;
+      }
     }
   } catch (error) {
     if (token !== dashMxToken || !dashMxActive) {
@@ -1601,7 +2426,12 @@ async function dashMatchLoad(theme) {
       if (dashMxValueCache && dashMxValueCache.key === valueKey && !dashMxValueCache.error) {
         valueSample = dashMxValueCache;
       } else {
-        valueSample = await dashMxSample(dashMxRange(), token, dashMxQueryFilter(filter));
+        valueSample = await dashMxSample(dashMxRange(), token, dashMxRequestFilter(filter), (read, total) => {
+          if (token !== dashMxToken || !dashMxActive) {
+            return;
+          }
+          dashMxBusyNote(theme, `Читаем значения… ${read.toLocaleString("ru")} из ${total.toLocaleString("ru")}`);
+        });
         if (!valueSample) {
           return;
         }

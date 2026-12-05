@@ -115,6 +115,12 @@ const TRAFFIC_FIELDS = [
       },
     ],
   },
+  {
+    title: "Метрики ядра",
+    fields: [
+      { key: "core_performance_metrics_enabled", label: "Метрики производительности ядра", kind: "boolean" },
+    ],
+  },
 ];
 
 let trafficDialog = null;
@@ -176,6 +182,7 @@ const TRAFFIC_HELP = {
   core_envoy_log_level: "Уровень логирования на сервере Envoy. Возможные значения: trace, debug, info, warn, error, critical, off.",
   core_ptaf_log_level: "Уровень логирования модуля ядра PT AF. Возможные значения: trace, debug, info, warning, error, fatal, crit. Для сохранения производительности модуля ядра значение debug необходимо присваивать временно для максимальной детализации логирования и выключать, когда вся необходимая информация получена.",
   envoy_proxy_log_level: "Уровень логирования на сервере Envoy при использовании внешнего балансировщика нагрузки с контролем IP-адресов. Возможные значения: trace, debug, info, warn, error, critical, off.",
+  core_performance_metrics_enabled: "Включает сбор метрик производительности ядра PT AF.",
 };
 
 function trafficHelpText(field) {
@@ -401,11 +408,23 @@ function trafficThemeFromText(value) {
   return null;
 }
 
-function trafficBackgroundLuminance(node) {
+function trafficComputedStyle(node) {
   if (!node || node.nodeType !== 1) {
     return null;
   }
-  const match = getComputedStyle(node).backgroundColor.match(
+  try {
+    return getComputedStyle(node);
+  } catch (error) {
+    return null;
+  }
+}
+
+function trafficBackgroundLuminance(node) {
+  const style = trafficComputedStyle(node);
+  if (!style) {
+    return null;
+  }
+  const match = String(style.backgroundColor || "").match(
     /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?/i
   );
   if (!match) {
@@ -428,7 +447,8 @@ function trafficPageTheme() {
     if (!node) {
       continue;
     }
-    const scheme = getComputedStyle(node).colorScheme;
+    const style = trafficComputedStyle(node);
+    const scheme = style ? style.colorScheme : "";
     const chunks = [
       node.className,
       node.getAttribute("data-theme"),
@@ -472,6 +492,12 @@ function trafficPageTheme() {
 }
 
 function syncTrafficTheme() {
+  if (trafficStopped || !trafficExperimental) {
+    return;
+  }
+  if (!document.getElementById(TRAFFIC_BUTTON_ID) && !document.getElementById(TRAFFIC_DIALOG_ID)) {
+    return;
+  }
   const theme = trafficPageTheme();
   for (const id of [TRAFFIC_BUTTON_ID, TRAFFIC_DIALOG_ID]) {
     const node = document.getElementById(id);
@@ -664,7 +690,6 @@ function syncTrafficButton() {
     stopTraffic();
     return;
   }
-  syncTrafficTheme();
   const floating = document.getElementById(TRAFFIC_BUTTON_ID);
   if (!trafficExperimental) {
     if (floating) {
@@ -672,6 +697,7 @@ function syncTrafficButton() {
     }
     return;
   }
+  syncTrafficTheme();
   if (floating && !floating.closest(".kbq-dropdown__content")) {
     floating.remove();
   }
@@ -1180,6 +1206,9 @@ function onTrafficKey(event) {
 }
 
 function watchTrafficTheme() {
+  if (trafficThemeObserver || trafficStopped || !trafficExperimental) {
+    return;
+  }
   const options = {
     attributes: true,
     attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-kbq-theme"],
@@ -1192,13 +1221,14 @@ function watchTrafficTheme() {
 }
 
 function watchTraffic() {
+  if (trafficObserver || trafficStopped || !trafficExperimental || !document.body) {
+    return;
+  }
   trafficObserver = new MutationObserver(() => scheduleTraffic());
   trafficObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
 }
 
 document.addEventListener("keydown", onTrafficKey);
-watchTraffic();
-watchTrafficTheme();
 
 let trafficExperimental = false;
 
@@ -1212,8 +1242,18 @@ function applyTrafficExperimental(enabled) {
     if (!trafficSaving) {
       closeTrafficDialog();
     }
+    if (trafficThemeObserver) {
+      trafficThemeObserver.disconnect();
+      trafficThemeObserver = null;
+    }
+    if (trafficObserver) {
+      trafficObserver.disconnect();
+      trafficObserver = null;
+    }
     return;
   }
+  watchTraffic();
+  watchTrafficTheme();
   scheduleTraffic();
 }
 

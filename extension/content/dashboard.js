@@ -1436,6 +1436,7 @@ function dashRender(theme, model) {
   });
   dashRenderLegend(theme, dashView.listens);
   const clear = theme.querySelector(".ptaf-dash-clear");
+  clear.textContent = "Показать все";
   clear.hidden = !filtered;
   const note = theme.querySelector(".ptaf-dash-filter");
   if (note) {
@@ -1742,11 +1743,7 @@ function dashBind(theme) {
   });
   theme.querySelector(".ptaf-dash-clear").addEventListener("click", () => {
     if (dashScreen === "match") {
-      dashMxFilter = null;
-      dashMxRule = "";
-      dashMxName = "";
-      dashMxValueCache = null;
-      dashMatchLoad(theme);
+      dashMxResetFilters(theme);
       return;
     }
     dashFilterId = "";
@@ -1812,7 +1809,7 @@ function dashApplyScreen(theme) {
   const subtitle = theme.querySelector(".ptaf-dash-subtitle");
   const captions = {
     chain: "IP:порт прослушивания → веб-приложение (Host, Location) → защищаемый сервер",
-    overview: "События и трафик текущего пространства за выбранный период",
+    overview: "События и трафик выбранной установки за выбранный период",
     events: "RPS за 14 дней и события безопасности в выбранном окне",
     match: "Щелчок по приложению показывает больше правил, щелчок по правилу — больше Matched names",
   };
@@ -1838,7 +1835,9 @@ function dashApplyScreen(theme) {
     if (dashScreen === "match" && typeof dashMxSyncChrome === "function") {
       dashMxSyncChrome(theme);
     } else {
-      theme.querySelector(".ptaf-dash-clear").hidden = true;
+      const clear = theme.querySelector(".ptaf-dash-clear");
+      clear.hidden = true;
+      clear.textContent = "Показать все";
       theme.querySelector(".ptaf-dash-filter").hidden = true;
     }
   }
@@ -2046,14 +2045,10 @@ function dashOnKey(event) {
     }
     return;
   }
-  if (dashScreen === "match" && dashMxFilter && dashHost) {
-    dashMxFilter = null;
-    dashMxRule = "";
-    dashMxName = "";
-    dashMxValueCache = null;
+  if (dashScreen === "match" && (dashMxFilter || dashMxHidden.length) && dashHost) {
     const theme = dashHost.shadowRoot && dashHost.shadowRoot.querySelector(".ptaf-theme");
     if (theme) {
-      dashMatchLoad(theme);
+      dashMxResetFilters(theme);
     }
     return;
   }

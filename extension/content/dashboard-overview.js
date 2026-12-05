@@ -40,15 +40,6 @@ const DASH_OV_SEV_COLOR = {
   none: "#8d93a8",
 };
 
-const DASH_OV_SEV_LABEL = {
-  high: "Высокая",
-  medium: "Средняя",
-  low: "Низкая",
-  none: "Нет",
-};
-
-const DASH_OV_SEV_ORDER = ["high", "medium", "low", "none"];
-
 const dashOvView = new Map();
 const dashOvMore = new Set();
 
@@ -65,6 +56,8 @@ let dashOvTheme = null;
 let dashOvClauses = [];
 let dashOvBaseFilter = "";
 let dashOvWritten = "";
+let dashOvInstall = "";
+let dashOvTouched = false;
 
 function dashOvZone() {
   try {
@@ -548,15 +541,6 @@ function dashOvTop(items, labelOf) {
   return top;
 }
 
-function dashOvSeverityParts(levels) {
-  return DASH_OV_SEV_ORDER.filter((id) => levels[id]).map((id) => ({
-    id,
-    label: DASH_OV_SEV_LABEL[id],
-    count: levels[id],
-    color: DASH_OV_SEV_COLOR[id],
-  }));
-}
-
 function dashOvRuleShares(items) {
   const byRule = new Map();
   items.forEach((item) => {
@@ -568,13 +552,10 @@ function dashOvRuleShares(items) {
     const key = group.rule_id || label;
     let row = byRule.get(key);
     if (!row) {
-      row = { label, count: 0, levels: {}, id: key };
+      row = { label, count: 0, id: key };
       byRule.set(key, row);
     }
-    const count = Number(item.count) || 0;
-    const level = DASH_OV_SEV_COLOR[group.event_severity] ? group.event_severity : "none";
-    row.levels[level] = (row.levels[level] || 0) + count;
-    row.count += count;
+    row.count += Number(item.count) || 0;
   });
   const list = [...byRule.values()].filter((row) => row.count > 0);
   const total = list.reduce((sum, row) => sum + row.count, 0);
@@ -582,54 +563,102 @@ function dashOvRuleShares(items) {
     return [];
   }
   list.sort((left, right) => right.count - left.count || left.label.localeCompare(right.label, "ru"));
-  const top = list.slice(0, DASH_OV_SHARE_ROWS).map((row) => {
-    const parts = dashOvSeverityParts(row.levels);
-    const dominant = parts.slice().sort((left, right) => right.count - left.count)[0];
-    return {
-      label: row.label,
-      count: row.count,
-      share: row.count / total,
-      parts,
-      color: dominant ? dominant.color : DASH_OV_SEV_COLOR.none,
-      filter: row.id ? { field: "rule_id", value: row.id, label: row.label } : null,
-    };
+  const ruleRow = (row, index) => ({
+    label: row.label,
+    count: row.count,
+    share: row.count / total,
+    color: DASH_OV_SLICE[index % DASH_OV_SLICE.length],
+    filter: row.id ? { field: "rule_id", value: row.id, label: row.label } : null,
   });
+  const top = list.slice(0, DASH_OV_SHARE_ROWS).map(ruleRow);
   const restRows = list.slice(DASH_OV_SHARE_ROWS);
   const rest = restRows.reduce((sum, row) => sum + row.count, 0);
   if (rest > 0) {
-    const levels = {};
-    const more = restRows.map((row) => {
-      Object.keys(row.levels).forEach((id) => {
-        levels[id] = (levels[id] || 0) + row.levels[id];
-      });
-      const parts = dashOvSeverityParts(row.levels);
-      const dominant = parts.slice().sort((left, right) => right.count - left.count)[0];
-      return {
-        label: row.label,
-        count: row.count,
-        share: row.count / total,
-        parts,
-        color: dominant ? dominant.color : DASH_OV_SEV_COLOR.none,
-        filter: row.id ? { field: "rule_id", value: row.id, label: row.label } : null,
-      };
-    });
-    const parts = dashOvSeverityParts(levels);
-    const dominant = parts.slice().sort((left, right) => right.count - left.count)[0];
+    const more = restRows.map((row, index) => ruleRow(row, DASH_OV_SHARE_ROWS + index));
     top.push({
       label: "Прочее",
       count: rest,
       share: rest / total,
       remainder: true,
       more,
-      parts,
-      color: dominant ? dominant.color : DASH_OV_SEV_COLOR.none,
+      color: "#8d93a8",
     });
   }
   return top;
 }
 
+function dashOvFollowInstall() {
+  if (dashOvTouched) {
+    return;
+  }
+  try {
+    dashOvInstall = typeof filterBarInstall === "string" ? filterBarInstall : "";
+  } catch (error) {
+    dashOvInstall = "";
+  }
+}
+
+function dashOvUrl(path) {
+  const clean = String(path || "").replace(/^\//, "");
+  if (!dashOvInstall) {
+    return `/${clean}`;
+  }
+  const cut = clean.indexOf("?");
+  const route = cut === -1 ? clean : clean.slice(0, cut);
+  const query = cut === -1 ? "" : clean.slice(cut);
+  return `/installation/${dashOvInstall}/proxy/${encodeURIComponent(route)}${query}`;
+}
+
 function dashOvPost(path, body) {
-  return api(path, { method: "POST", body });
+  return api(dashOvUrl(path), { method: "POST", body });
+}
+
+async function dashOvInstallList() {
+  try {
+    const listed = typeof dashItems === "function" ? dashItems(await api("/config/ptaf_installations")) : [];
+    if (listed.length) {
+      return listed;
+    }
+  } catch (error) {
+    /* the unified console exposes statuses when the catalog is absent */
+  }
+  try {
+    return typeof dashItems === "function" ? dashItems(await api("/config/ptaf_installations/actions/statuses")) : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function dashOvFillInstalls(theme, items) {
+  const select = theme.querySelector(".ptaf-ov-install");
+  if (!select) {
+    return;
+  }
+  const current = dashOvInstall;
+  select.replaceChildren();
+  const local = document.createElement("option");
+  local.value = "";
+  local.textContent = "Текущее пространство";
+  select.append(local);
+  items.forEach((item) => {
+    if (!item || !item.id) {
+      return;
+    }
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.short_name || item.name || item.id;
+    select.append(option);
+  });
+  if (current && ![...select.options].some((option) => option.value === current)) {
+    const extra = document.createElement("option");
+    extra.value = current;
+    extra.textContent = "Установка со страницы событий";
+    select.append(extra);
+  }
+  if ([...select.options].some((option) => option.value === current)) {
+    select.value = current;
+  }
+  dashOvInstall = select.value;
 }
 
 function dashOvCard(title, note) {
@@ -1247,6 +1276,7 @@ function dashOverviewEnsure(theme) {
   root.dataset.ready = "1";
   root.innerHTML = [
     '<div class="ptaf-ov-toolbar">',
+    '  <label>Установка <select class="ptaf-ov-install"></select></label>',
     '  <div class="ptaf-ov-time"></div>',
     '  <div class="ptaf-ov-apps">',
     '    <button type="button" class="ptaf-ov-apps-button">Приложения</button>',
@@ -1280,6 +1310,12 @@ function dashOverviewEnsure(theme) {
     dashOverviewLoad(theme);
   });
   root.append(timeRange);
+  root.querySelector(".ptaf-ov-install").addEventListener("change", (event) => {
+    dashOvTouched = true;
+    dashOvInstall = event.target.value;
+    dashOvSelected.clear();
+    dashOverviewLoad(theme);
+  });
   const appsButton = root.querySelector(".ptaf-ov-apps-button");
   const appsMenu = root.querySelector(".ptaf-ov-apps-menu");
   appsButton.addEventListener("click", () => {
@@ -1894,6 +1930,8 @@ async function dashOverviewLoad(theme) {
   const status = root.querySelector(".ptaf-ov-status");
   status.hidden = false;
   status.textContent = "Читаем обзор…";
+  dashOvFollowInstall();
+  const installList = dashOvInstallList();
   const range = dashOvRange();
   const zone = dashOvZone();
   const granularity = Math.max(1, Math.round((range.end - range.start) / 48));
@@ -1949,7 +1987,7 @@ async function dashOverviewLoad(theme) {
     }),
     dashOvPost("/metrics/timeseries", metric({ name: "rps" })),
     dashOvPost("/metrics/timeseries", metric({ name: "rps_blocked" })),
-    api("/config/applications"),
+    api(dashOvUrl("/config/applications")),
     dashOvPost("/threats/events/count_query", events(["event_actions"], {
       sort: { key: "count", order: "desc" },
       page: { offset: 0, length: 20 },
@@ -2010,13 +2048,17 @@ async function dashOverviewLoad(theme) {
   if (token !== dashOvToken || !dashOvActive) {
     return;
   }
+  dashOvFillInstalls(theme, await installList);
+  if (token !== dashOvToken || !dashOvActive) {
+    return;
+  }
   const [requests, blocked, histogram, chart, rules, appCounts, sources, table, rps, rpsBlocked, applications, actions, classes, paths, hosts, uris, bulletins, statuses, phases, methods, countries, usernames, browsers, systems, transactions] = jobs;
   let coreRps = null;
   if (dashOvGone(rps)) {
     const period = encodeURIComponent(JSON.stringify({ start: range.start, end: range.end }));
     const query = `granularity=${granularity}&timezone=${encodeURIComponent(zone)}&period=${period}`;
     try {
-      coreRps = { status: "fulfilled", value: await api(`/monitoring/core_rps?${query}`) };
+      coreRps = { status: "fulfilled", value: await api(dashOvUrl(`/monitoring/core_rps?${query}`)) };
     } catch (error) {
       coreRps = { status: "rejected", reason: error };
     }

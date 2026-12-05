@@ -168,6 +168,7 @@ const MICRO_GROUP = {
 
 let filterBarFrame = 0;
 let filterBarObserver = null;
+let filterBarPressInside = false;
 let filterBarStopped = false;
 let filterBarEnabled = false;
 let filterBarDebugEnabled = false;
@@ -186,6 +187,7 @@ let filterBarAnchor = null;
 let filterBarPipeSeq = 1;
 let filterBarSearchTimer = 0;
 let filterBarRange = null;
+let filterBarInstall = "";
 let filterBarRangeHooked = false;
 let filterBarRangeWait = null;
 let filterBarBridgeReady = null;
@@ -908,7 +910,7 @@ function ensureFilterDebugPanel() {
   });
   const actions = filterBarNode("div", "ptaf-fb-debug-actions");
   actions.append(toggle, hide, clear);
-  head.append(filterBarNode("span", "ptaf-fb-debug-title", "Отладка фильтра 1.0.238"), actions);
+  head.append(filterBarNode("span", "ptaf-fb-debug-title", "Отладка фильтра 1.0.248"), actions);
   panel.append(head, filterBarNode("pre", "ptaf-fb-debug-log"));
   filterBarTheme.append(panel);
   return panel;
@@ -1337,6 +1339,35 @@ function draftError(draft, field) {
   return pipeItems(draft).length === 0;
 }
 
+function eventsApiPath(path) {
+  const clean = String(path || "").replace(/^\//, "");
+  if (!filterBarInstall || clean.indexOf("threats/events/") !== 0) {
+    return `/${clean}`;
+  }
+  return `/installation/${filterBarInstall}/proxy/${encodeURIComponent(clean)}`;
+}
+
+function rememberFilterInstall(id) {
+  const next = String(id || "").trim();
+  if (next === filterBarInstall) {
+    return;
+  }
+  filterBarInstall = next;
+  filterBarSuggestCache.clear();
+  filterBarRuleMiss.clear();
+  filterBarDebug(next ? `инсталляция ${next}` : "инсталляция: текущее пространство");
+  refreshOpenSuggestions();
+}
+
+function askFilterInstall() {
+  const root = document.documentElement;
+  if (!root || root.dataset.ptafFilterPage !== "1") {
+    return;
+  }
+  root.setAttribute("data-ptaf-filter-op", "install");
+  root.dispatchEvent(new Event("ptaf-filter-command"));
+}
+
 function onFilterRangeMessage(event) {
   const data = event.data;
   if (!data || data.source !== "ptaf-filter-bar") {
@@ -1344,6 +1375,9 @@ function onFilterRangeMessage(event) {
   }
   if (data.debug) {
     filterBarDebug(String(data.debug));
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "installation")) {
+    rememberFilterInstall(data.installation);
   }
   if (!data.timerange || data.timerange.start == null) {
     return;
@@ -1395,6 +1429,7 @@ function installFilterRangeBridge() {
   }
   filterBarRangeHooked = true;
   window.addEventListener("message", onFilterRangeMessage);
+  askFilterInstall();
   if (document.documentElement && document.documentElement.dataset.ptafFilterPage === "1") {
     filterBarBridgeReady = Promise.resolve();
     return filterBarBridgeReady;
@@ -1405,6 +1440,7 @@ function installFilterRangeBridge() {
       script.src = chrome.runtime.getURL("content/filter-bar-page.js");
       script.onload = () => {
         script.remove();
+        askFilterInstall();
         resolve();
       };
       script.onerror = () => {
@@ -1626,7 +1662,7 @@ function ensureRuleNames() {
     const seen = new Set();
     try {
       const timerange = await ensureFilterRange();
-      const body = await api("/threats/events/count_query", {
+      const body = await api(eventsApiPath("/threats/events/count_query"), {
         method: "POST",
         body: {
           filter: wanted.map((id) => `rule_id == ${formatScalar(field, id)}`).join(" or "),
@@ -1671,7 +1707,7 @@ function formatCount(count) {
 const SUGGEST_LIMIT = 20;
 
 function suggestKey(fieldId, filter, timerange) {
-  return JSON.stringify([fieldId, filter, timerange.start, timerange.end || "", SUGGEST_LIMIT]);
+  return JSON.stringify([filterBarInstall, fieldId, filter, timerange.start, timerange.end || "", SUGGEST_LIMIT]);
 }
 
 function suggestionFilter() {
@@ -1703,7 +1739,7 @@ async function loadSuggestions(field) {
   if (filterBarSuggestCache.has(key)) {
     return filterBarSuggestCache.get(key);
   }
-  const body = await api("/threats/events/count_query", {
+  const body = await api(eventsApiPath("/threats/events/count_query"), {
     method: "POST",
     body: {
       filter,
@@ -1849,7 +1885,7 @@ function renderSuggestions(anchor, field, draft, items) {
   head.append(
     filterBarNode("span"),
     filterBarNode("span"),
-    filterBarNode("span", "ptaf-fb-suggest-count", copy.amount),
+    filterBarNode("span", "ptaf-fb-suggest-metrics", copy.amount),
   );
   slot.append(head);
   const selected = new Set(pipeItems(draft));
@@ -1887,9 +1923,13 @@ function renderSuggestions(anchor, field, draft, items) {
     bar.style.background = severityColor || palette[index % palette.length];
     const pctText = typeof dashOvPercent === "function" ? dashOvPercent(share) : `${Math.round(share * 100)}%`;
     const countText = typeof dashOvCompact === "function" ? dashOvCompact(item.count) : formatCount(item.count);
-    track.append(bar, filterBarNode("span", "ptaf-fb-suggest-pct", pctText));
-    const count = filterBarNode("span", "ptaf-fb-suggest-count", countText);
-    button.append(label, track, count);
+    track.append(bar);
+    const metrics = filterBarNode("span", "ptaf-fb-suggest-metrics");
+    metrics.append(
+      filterBarNode("span", "ptaf-fb-suggest-pct", pctText),
+      filterBarNode("span", "ptaf-fb-suggest-count", countText),
+    );
+    button.append(label, track, metrics);
     button.addEventListener("click", () => {
       if (field.id === "rule_id") {
         rememberRuleName(item.value, item.label);
@@ -1976,7 +2016,7 @@ function renderChoiceStats(anchor, field, draft, items) {
     filterBarNode("span"),
     filterBarNode("span"),
     filterBarNode("span"),
-    filterBarNode("span", "ptaf-fb-suggest-count", copy.amount),
+    filterBarNode("span", "ptaf-fb-suggest-metrics", copy.amount),
   );
   slot.append(head);
   rows.forEach((row, index) => {
@@ -2004,8 +2044,13 @@ function renderChoiceStats(anchor, field, draft, items) {
     bar.style.background = severityColor || palette[index % palette.length];
     const pctText = typeof dashOvPercent === "function" ? dashOvPercent(share) : `${Math.round(share * 100)}%`;
     const countText = typeof dashOvCompact === "function" ? dashOvCompact(row.count) : formatCount(row.count);
-    track.append(bar, filterBarNode("span", "ptaf-fb-suggest-pct", pctText));
-    line.append(input, label, track, filterBarNode("span", "ptaf-fb-suggest-count", countText));
+    track.append(bar);
+    const metrics = filterBarNode("span", "ptaf-fb-suggest-metrics");
+    metrics.append(
+      filterBarNode("span", "ptaf-fb-suggest-pct", pctText),
+      filterBarNode("span", "ptaf-fb-suggest-count", countText),
+    );
+    line.append(input, label, track, metrics);
     slot.append(line);
   });
   positionFilterBarPop();
@@ -2645,7 +2690,7 @@ function buildFilterBar() {
   const stack = filterBarNode("div", "ptaf-fb-stack");
   stack.append(switcher, bar);
   filterBarTheme.append(stack, pop);
-  filterBarDebug("окно отладки 1.0.238. Нажмите крестик у условия.");
+  filterBarDebug("окно отладки 1.0.248. Нажмите крестик у условия.");
   filterBarDebug(document.documentElement && document.documentElement.dataset.ptafFilterPage === "1"
     ? "скрипт фильтра на странице"
     : "скрипт фильтра на странице не найден");
@@ -2717,6 +2762,7 @@ function watchFilterBar() {
   }
   installFilterRangeBridge();
   if (!filterBarObserver) {
+    document.addEventListener("pointerdown", onFilterBarPointerDown, true);
     document.addEventListener("click", onFilterBarDocumentClick, true);
     document.addEventListener("keydown", onFilterBarDocumentKey, true);
     window.addEventListener("scroll", positionFilterBarPop, true);
@@ -2727,7 +2773,19 @@ function watchFilterBar() {
   scheduleFilterBar();
 }
 
+function filterBarEventInside(event) {
+  const path = event.composedPath ? event.composedPath() : [];
+  const host = document.getElementById(FILTER_BAR_ID);
+  return Boolean(host && path.includes(host));
+}
+
+function onFilterBarPointerDown(event) {
+  filterBarPressInside = filterBarEventInside(event);
+}
+
 function onFilterBarDocumentClick(event) {
+  const pressedInside = filterBarPressInside;
+  filterBarPressInside = false;
   if (!filterBarTheme) {
     return;
   }
@@ -2735,9 +2793,7 @@ function onFilterBarDocumentClick(event) {
   if (!pop || pop.hidden) {
     return;
   }
-  const path = event.composedPath ? event.composedPath() : [];
-  const host = document.getElementById(FILTER_BAR_ID);
-  if (host && path.includes(host)) {
+  if (pressedInside || filterBarEventInside(event)) {
     return;
   }
   closeFilterPop();

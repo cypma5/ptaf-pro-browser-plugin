@@ -560,7 +560,7 @@
 
   function writeText(text) {
     const info = {
-      build: "1.0.213",
+      build: "1.0.248",
       path: "",
       ok: false,
       input: Boolean(document.querySelector("ptaf-filter-input")),
@@ -612,7 +612,7 @@
         const parent = findComponent("_triggerApply");
         const field = findComponent("handleClearButtonClick");
         postDebug("позже " + summarize({
-          build: "1.0.213",
+          build: "1.0.248",
           path: "peek",
           ok: true,
           before: snapshot(parent, field),
@@ -642,6 +642,15 @@
     const root = document.documentElement;
     const op = root.getAttribute("data-ptaf-filter-op");
     try {
+      if (op === "install") {
+        if (window.__ptafFilterSeen) {
+          window.postMessage({
+            source: "ptaf-filter-bar",
+            installation: window.__ptafFilterInstall || "",
+          }, window.location.origin);
+        }
+        return;
+      }
       if (op === "read") {
         root.setAttribute("data-ptaf-filter-text", window.__ptafFilterRead());
         root.setAttribute("data-ptaf-filter-result", "1");
@@ -669,9 +678,44 @@
     return open.apply(this, arguments);
   };
 
+  function decodeRequestUrl(url) {
+    const text = String(url || "");
+    try {
+      return decodeURIComponent(text);
+    } catch (error) {
+      return text;
+    }
+  }
+
+  function noteFilterInstall(url) {
+    const text = String(url || "");
+    if (text.indexOf("/threats/events/") === -1) {
+      return;
+    }
+    const match = text.match(/\/installation\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/proxy\/threats\/events\//i);
+    const next = match ? match[1] : "";
+    const changed = window.__ptafFilterInstall !== next || !window.__ptafFilterSeen;
+    window.__ptafFilterSeen = true;
+    window.__ptafFilterInstall = next;
+    if (!changed) {
+      return;
+    }
+    window.postMessage({ source: "ptaf-filter-bar", installation: next }, window.location.origin);
+  }
+
+  try {
+    const chosen = new URLSearchParams(window.location.search).get("installationId");
+    if (chosen) {
+      noteFilterInstall(`/installation/${chosen}/proxy/threats/events/`);
+    }
+  } catch (error) {
+    /* the page address has no installation */
+  }
+
   XMLHttpRequest.prototype.send = function (body) {
     try {
-      const url = String(this.__ptafFilterUrl || "");
+      const url = decodeRequestUrl(this.__ptafFilterUrl || "");
+      noteFilterInstall(url);
       if ((url.indexOf("validate_filter") !== -1 || url.indexOf("events_query") !== -1) && typeof body === "string") {
         let filter = "";
         try {

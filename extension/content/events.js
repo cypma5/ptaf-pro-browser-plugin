@@ -1003,14 +1003,77 @@ function renderPrettyXml(node, value) {
   node.replaceChildren(fragment);
 }
 
-function renderPrettyJsonLine(line) {
+const JSON_INDENT = 4;
+
+function updateJsonBracketStack(stack, line) {
+  let inString = false;
+  let escape = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const ch = line[index];
+    if (inString) {
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escape = true;
+        continue;
+      }
+      if (ch === "\"") {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === "\"") {
+      inString = true;
+      continue;
+    }
+    if (ch === "{" || ch === "[") {
+      stack.push(ch === "{" ? "object" : "array");
+      continue;
+    }
+    if ((ch === "}" || ch === "]") && stack.length) {
+      stack.pop();
+    }
+  }
+}
+
+function renderPrettyJsonLine(line, meta) {
   const row = document.createElement("span");
   row.className = "ptaf-json-line";
+  const kinds = (meta && meta.kinds) || [];
+  const arrayDepth = kinds.filter((kind) => kind === "array").length;
+  if (arrayDepth) {
+    row.classList.add("is-in-array");
+    row.dataset.arrayDepth = String(arrayDepth);
+  }
   let rest = String(line || "");
   const indent = rest.match(/^\s+/);
-  if (indent) {
-    xmlAppendText(row, indent[0]);
-    rest = rest.slice(indent[0].length);
+  const lead = indent ? indent[0] : "";
+  if (lead) {
+    const unit = (meta && meta.indentUnit) || JSON_INDENT;
+    const depth = Math.floor(lead.length / unit);
+    const gutter = document.createElement("span");
+    gutter.className = "ptaf-json-indent";
+    gutter.setAttribute("aria-hidden", "true");
+    for (let level = 0; level < depth; level += 1) {
+      const col = document.createElement("span");
+      col.className = "ptaf-json-indent-col";
+      col.dataset.depth = String(level + 1);
+      if (kinds[level] === "array") {
+        col.dataset.kind = "array";
+      } else if (kinds[level] === "object") {
+        col.dataset.kind = "object";
+      }
+      xmlAppendText(col, " ".repeat(unit));
+      gutter.append(col);
+    }
+    const rem = lead.length - depth * unit;
+    if (rem > 0) {
+      xmlAppendText(gutter, " ".repeat(rem));
+    }
+    row.append(gutter);
+    rest = rest.slice(lead.length);
   }
   while (rest) {
     if (rest.startsWith("\"")) {
@@ -1035,6 +1098,17 @@ function renderPrettyJsonLine(line) {
       rest = rest.slice(number[0].length);
       continue;
     }
+    const punct = rest[0];
+    if (punct === "[" || punct === "]") {
+      xmlAppendSpan(row, "ptaf-json-bracket is-array", punct);
+      rest = rest.slice(1);
+      continue;
+    }
+    if (punct === "{" || punct === "}") {
+      xmlAppendSpan(row, "ptaf-json-bracket is-object", punct);
+      rest = rest.slice(1);
+      continue;
+    }
     xmlAppendText(row, rest[0]);
     rest = rest.slice(1);
   }
@@ -1044,8 +1118,15 @@ function renderPrettyJsonLine(line) {
 function renderPrettyJson(node, value) {
   const lines = String(value || "").split("\n");
   const fragment = document.createDocumentFragment();
+  const stack = [];
   lines.forEach((line, index) => {
-    fragment.append(renderPrettyJsonLine(line));
+    const lead = String(line || "").match(/^\s*/)[0];
+    const depth = Math.floor(lead.length / JSON_INDENT);
+    fragment.append(renderPrettyJsonLine(line, {
+      indentUnit: JSON_INDENT,
+      kinds: stack.slice(0, depth),
+    }));
+    updateJsonBracketStack(stack, line);
     if (index !== lines.length - 1) {
       fragment.append(document.createTextNode("\n"));
     }
@@ -1338,18 +1419,14 @@ function renderJsonGraphNode(model) {
   card.dataset.tone = String(model.tone);
   card.dataset.kind = model.kind;
   card.dataset.search = `${model.title} ${model.path} ${model.fields.map((field) => `${field.key} ${field.text} ${field.linkText || ""}`).join(" ")}`.toLowerCase();
+  if (model.path) {
+    card.title = model.path;
+  }
 
   const title = document.createElement("div");
   title.className = "ptaf-jsonviz-title";
   xmlAppendText(title, model.title);
   card.append(title);
-
-  if (model.path) {
-    const path = document.createElement("div");
-    path.className = "ptaf-jsonviz-path";
-    xmlAppendText(path, model.path);
-    card.append(path);
-  }
 
   if (model.summary && model.kind === "array") {
     const summary = document.createElement("div");
@@ -1375,21 +1452,19 @@ function renderJsonGraphNode(model) {
     if (field.childId) {
       const link = document.createElement("span");
       link.className = "ptaf-jsonviz-field-value";
-      xmlAppendText(link, field.linkText || field.text || "→");
-      row.append(link);
+      const label = field.linkText || field.text || "→";
+      xmlAppendText(link, label);
       if (field.text && field.text !== field.linkText) {
-        const preview = document.createElement("span");
-        preview.className = "ptaf-jsonviz-field-preview";
-        xmlAppendText(preview, field.text);
-        row.append(preview);
+        link.title = field.text;
       }
+      row.append(link);
     } else {
       const value = document.createElement("span");
       value.className = "ptaf-jsonviz-field-value";
       if (field.text) {
         value.title = field.text;
       }
-      xmlAppendText(value, jsonSoftWrapText(field.text));
+      xmlAppendText(value, jsonSoftWrapText(jsonShortText(field.text, 96)));
       row.append(value);
     }
     body.append(row);
@@ -1408,25 +1483,34 @@ function drawJsonGraphLinks(canvas, svg, links) {
   while (svg.firstChild) {
     svg.removeChild(svg.firstChild);
   }
-  const canvasRect = canvas.getBoundingClientRect();
   const width = Math.max(canvas.scrollWidth, canvas.clientWidth, 1);
   const height = Math.max(canvas.scrollHeight, canvas.clientHeight, 1);
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("width", String(width));
   svg.setAttribute("height", String(height));
+  svg.style.width = `${width}px`;
+  svg.style.height = `${height}px`;
+  const canvasRect = canvas.getBoundingClientRect();
+  const scrollLeft = canvas.scrollLeft;
+  const scrollTop = canvas.scrollTop;
   links.forEach((link) => {
-    const from = canvas.querySelector(`[data-port="${jsonGraphPortId(link.from, link.key)}"]`);
-    const to = canvas.querySelector(`[data-node-id="${link.to}"]`);
+    const port = jsonGraphPortId(link.from, link.key).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const toId = String(link.to).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const from = canvas.querySelector(`[data-port="${port}"]`);
+    const to = canvas.querySelector(`[data-node-id="${toId}"]`);
     if (!from || !to) {
       return;
     }
     const fromRect = from.getBoundingClientRect();
     const toRect = to.getBoundingClientRect();
-    const x1 = fromRect.right - canvasRect.left + canvas.scrollLeft;
-    const y1 = fromRect.top + fromRect.height / 2 - canvasRect.top + canvas.scrollTop;
-    const x2 = toRect.left - canvasRect.left + canvas.scrollLeft;
-    const y2 = toRect.top + toRect.height / 2 - canvasRect.top + canvas.scrollTop;
-    const mid = (x1 + x2) / 2;
+    if (!fromRect.width && !fromRect.height) {
+      return;
+    }
+    const x1 = fromRect.right - canvasRect.left + scrollLeft;
+    const y1 = fromRect.top + fromRect.height / 2 - canvasRect.top + scrollTop;
+    const x2 = toRect.left - canvasRect.left + scrollLeft;
+    const y2 = toRect.top + toRect.height / 2 - canvasRect.top + scrollTop;
+    const mid = x1 + Math.max(16, (x2 - x1) / 2);
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`);
     path.setAttribute("class", "ptaf-jsonviz-edge");
@@ -1535,6 +1619,11 @@ function renderJsonVisual(node, value) {
     window.requestAnimationFrame(redraw);
   });
   canvas.addEventListener("scroll", redraw);
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(() => redraw());
+    observer.observe(canvas);
+    observer.observe(columns);
+  }
 }
 
 function renderDecodeOutput(node, value, kind) {
@@ -2274,7 +2363,7 @@ function prettyJsonText(value) {
   } catch (error) {
     throw new Error("Выделенный текст не является JSON.");
   }
-  return JSON.stringify(data, null, 2);
+  return JSON.stringify(data, null, JSON_INDENT);
 }
 
 function htmlEntityMap() {
