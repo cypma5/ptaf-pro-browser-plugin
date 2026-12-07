@@ -3102,6 +3102,39 @@
   grid-column: 5;
 }
 
+.ptaf-mx-heads h3:nth-child(4) {
+  grid-column: 7;
+}
+
+.ptaf-mx-graph.is-info,
+.ptaf-mx-graph.is-beside.is-info {
+  grid-template-columns:
+    fit-content(360px)
+    48px
+    fit-content(360px)
+    48px
+    fit-content(360px)
+    48px
+    minmax(160px, 420px);
+}
+
+.ptaf-mx-info {
+  display: flex;
+  grid-column: 5;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 420px;
+}
+
+.ptaf-mx-info p {
+  margin: 0;
+  color: var(--ptaf-text);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
 .ptaf-mx-heads h3,
 .ptaf-mx-values h3 {
   margin: 0 0 6px;
@@ -3666,6 +3699,10 @@
   .ptaf-mx-band > .ptaf-mx-card,
   .ptaf-mx-names {
     grid-column: auto;
+  }
+
+  .ptaf-mx-info {
+    max-width: none;
   }
 
   .ptaf-mx-links {

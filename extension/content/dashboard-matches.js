@@ -9,6 +9,7 @@ let dashMxFilter = null;
 let dashMxHidden = [];
 let dashMxAlign = "top";
 let dashMxBesideEnabled = false;
+let dashMxInfoEnabled = false;
 let dashMxLimit = 1000;
 let dashMxPinApp = false;
 let dashMxPattern = "";
@@ -54,6 +55,9 @@ function dashMxRows(items) {
   items.forEach((item) => {
     const seen = new Set();
     const list = (item.matched_info && item.matched_info.matched_items) || [];
+    const info = item.matched_info && item.matched_info.description
+      ? String(item.matched_info.description).trim()
+      : "";
     list.forEach((match) => {
       const name = dashMxNameOf(match);
       if (!name) {
@@ -75,6 +79,7 @@ function dashMxRows(items) {
         source: match && match.matched_name ? String(match.matched_name) : "",
         param: match && match.matched_key ? String(match.matched_key) : "",
         value,
+        info,
       });
     });
   });
@@ -329,7 +334,7 @@ function dashMxTree(rows, appName) {
       return;
     }
     if (!rules.has(row.rule)) {
-      rules.set(row.rule, { ruleId: row.ruleId || "", eventId: row.eventId || "", names: new Map() });
+      rules.set(row.rule, { ruleId: row.ruleId || "", eventId: row.eventId || "", names: new Map(), infos: new Map() });
     }
     const rule = rules.get(row.rule);
     if (!rule.ruleId && row.ruleId) {
@@ -337,6 +342,11 @@ function dashMxTree(rows, appName) {
     }
     if (!rule.eventId && row.eventId) {
       rule.eventId = row.eventId;
+    }
+    if (row.info) {
+      const events = rule.infos.get(row.info) || new Set();
+      events.add(row.eventId || row.info);
+      rule.infos.set(row.info, events);
     }
     const names = rule.names;
     if (!names.has(row.name)) {
@@ -366,6 +376,9 @@ function dashMxTree(rows, appName) {
         eventId: bucket.eventId,
         count: nameList.reduce((sum, item) => sum + item.count, 0),
         names: nameList,
+        infos: [...bucket.infos.entries()]
+          .map(([text, events]) => ({ text, count: events.size }))
+          .sort((left, right) => right.count - left.count || left.text.localeCompare(right.text, "ru")),
       };
     })
     .sort((left, right) => right.count - left.count || left.rule.localeCompare(right.rule, "ru"));
@@ -444,23 +457,57 @@ function dashMxLiteral(value) {
 
 function dashMxDecode(param) {
   const text = String(param || "");
-  if (!text.startsWith("http.")) {
+  if (!text) {
     return null;
   }
-  let skip = "";
-  text.split(".").forEach((token) => {
-    if (DASH_MX_DECODERS[token]) {
-      skip = DASH_MX_DECODERS[token];
+  const token = text.split(".").find((item) => DASH_MX_DECODERS[item]);
+  if (!token) {
+    if (text.startsWith("http.")) {
+      return { error: `Ключ ${text} не задаёт пропускаемую часть` };
     }
-  });
-  if (!skip) {
-    return { error: `Ключ ${text} не задаёт пропускаемую часть` };
+    return null;
   }
-  return { skip, path: text };
+  return { skip: DASH_MX_DECODERS[token], path: text };
 }
 
 function dashMxSkipFields(variant) {
-  return (variant.properties && variant.properties.conditions && variant.properties.conditions.properties) || {};
+  const fields = {};
+  const take = (node) => {
+    if (!node || typeof node !== "object") {
+      return;
+    }
+    const props = node.properties;
+    if (props && typeof props === "object") {
+      ["if_key", "if_path", "if_value", "if_filename"].forEach((name) => {
+        if (props[name] && !fields[name]) {
+          fields[name] = props[name];
+        }
+      });
+    }
+    ["allOf", "anyOf", "oneOf"].forEach((name) => {
+      if (Array.isArray(node[name])) {
+        node[name].forEach(take);
+      }
+    });
+    if (node.then) {
+      take(node.then);
+    }
+    if (node.else) {
+      take(node.else);
+    }
+  };
+  take(variant && variant.properties && variant.properties.conditions);
+  return fields;
+}
+
+function dashMxSkipVariant(matching, skipName, field) {
+  return matching.find((item) => {
+    const names = dashMxSkipEnum(item);
+    if (!names.includes(skipName)) {
+      return false;
+    }
+    return !field || dashMxSkipFields(item)[field];
+  }) || null;
 }
 
 function dashMxSkipEnum(variant) {
@@ -495,20 +542,24 @@ function dashMxSkipItem(schemaText, source, param, expression) {
   if (!matching.length) {
     return { error: `Для ${source} нет пропускаемой части` };
   }
-  const decoded = param && String(param).startsWith("http.") ? dashMxDecode(param) : null;
+  const decoded = param ? dashMxDecode(param) : null;
   if (decoded && decoded.error) {
     return decoded;
   }
   let variant = null;
   let skipName = "";
   if (decoded) {
-    variant = matching.find((item) => dashMxSkipEnum(item).includes(decoded.skip) && dashMxSkipFields(item).if_path);
+    variant = dashMxSkipVariant(matching, decoded.skip, "if_path")
+      || dashMxSkipVariant(matching, decoded.skip, "if_key")
+      || dashMxSkipVariant(matching, decoded.skip, "");
     if (!variant) {
       return { error: `Правило не умеет пропускать ${DASH_MX_SKIP_LABELS[decoded.skip] || decoded.skip} в ${source}` };
     }
     skipName = decoded.skip;
   } else if (param) {
-    variant = matching.find((item) => dashMxSkipEnum(item).includes("value") && dashMxSkipFields(item).if_key);
+    variant = dashMxSkipVariant(matching, "value", "if_key")
+      || dashMxSkipVariant(matching, "value", "if_path")
+      || dashMxSkipVariant(matching, "value", "");
     if (!variant) {
       return { error: `Для ${source} нет подходящей пропускаемой части` };
     }
@@ -528,11 +579,16 @@ function dashMxSkipItem(schemaText, source, param, expression) {
   if (fields.if_value) {
     conditions.if_value = expression;
   }
-  if (!decoded && fields.if_key && param) {
-    conditions.if_key = dashMxLiteral(param);
-  }
   if (decoded && fields.if_path) {
     conditions.if_path = decoded.path;
+  } else if (decoded && fields.if_key) {
+    conditions.if_key = decoded.path;
+  } else if (param && fields.if_key && !fields.if_path) {
+    conditions.if_key = dashMxLiteral(param);
+  } else if (param && fields.if_path) {
+    conditions.if_path = param;
+  } else if (param && fields.if_key) {
+    conditions.if_key = dashMxLiteral(param);
   }
   const required = (variant.properties.conditions && variant.properties.conditions.required) || [];
   const missing = required.find((name) => conditions[name] == null || conditions[name] === "");
@@ -649,8 +705,15 @@ function dashMxSkipMatchesPlace(item, place) {
   }
   const conditions = item.conditions && typeof item.conditions === "object" ? item.conditions : {};
   const param = place.param ? String(place.param) : "";
-  if (param.startsWith("http.")) {
-    return conditions.if_path === param;
+  const decoded = param ? dashMxDecode(param) : null;
+  if (decoded && decoded.path) {
+    return conditions.if_path === param || conditions.if_key === param;
+  }
+  if (decoded && decoded.error) {
+    return false;
+  }
+  if (param && conditions.if_path === param) {
+    return true;
   }
   if (param) {
     return conditions.if_key === param || conditions.if_key === dashMxLiteral(param);
@@ -1352,6 +1415,17 @@ function dashMxBesideOn() {
   return dashMxBesideEnabled && dashMxAlign === "beside";
 }
 
+function dashMxApplyInfoSetting(enabled) {
+  const next = Boolean(enabled);
+  if (next === dashMxInfoEnabled) {
+    return;
+  }
+  dashMxInfoEnabled = next;
+  if (dashMxTheme && dashMxActive) {
+    dashMxPaint(dashMxTheme);
+  }
+}
+
 function dashMxApplyBesideSetting(enabled) {
   const next = Boolean(enabled);
   if (next === dashMxBesideEnabled) {
@@ -2043,6 +2117,7 @@ function dashMxPaint(theme) {
             eventId: found && found.eventId ? found.eventId : "",
             count: item.count,
             names: found ? found.names : [],
+            infos: found ? found.infos : [],
           };
         });
     }
@@ -2129,6 +2204,17 @@ function dashMxPaint(theme) {
         names.append(card);
       });
       band.append(ruleCard, names);
+      if (dashMxInfoEnabled && rule.infos && rule.infos.length) {
+        const info = document.createElement("div");
+        info.className = "ptaf-mx-info";
+        rule.infos.forEach((item) => {
+          const line = document.createElement("p");
+          line.textContent = item.count > 1 ? `${item.text} · ${item.count}` : item.text;
+          line.title = item.text;
+          info.append(line);
+        });
+        band.append(info);
+      }
       bands.append(band);
     });
     group.append(appCard, bands);
@@ -2137,7 +2223,11 @@ function dashMxPaint(theme) {
   dashMxLayoutApps(board);
   const heads = document.createElement("div");
   heads.className = "ptaf-mx-heads";
-  ["Приложение", "Правила", "Matched names"].forEach((title) => {
+  const titles = ["Приложение", "Правила", "Matched names"];
+  if (dashMxInfoEnabled) {
+    titles.push("Matched Info");
+  }
+  titles.forEach((title) => {
     const heading = document.createElement("h3");
     heading.textContent = title;
     heads.append(heading);
@@ -2145,6 +2235,7 @@ function dashMxPaint(theme) {
   const graph = document.createElement("div");
   graph.className = "ptaf-mx-graph";
   graph.classList.toggle("is-beside", dashMxBesideOn());
+  graph.classList.toggle("is-info", dashMxInfoEnabled);
   graph.append(heads, board);
 
   const valuesColumn = document.createElement("aside");
@@ -2243,19 +2334,19 @@ function dashMxPaint(theme) {
       choices.hidden = true;
       return;
     }
-    const decoded = dashMxPlace.param && String(dashMxPlace.param).startsWith("http.")
-      ? dashMxDecode(dashMxPlace.param)
-      : null;
+    const decoded = dashMxPlace.param ? dashMxDecode(dashMxPlace.param) : null;
     if (decoded && decoded.error) {
       setSkipStatus(decoded.error, true);
       choices.hidden = true;
       return;
     }
     const hint = decoded
-      ? `Путь ${decoded.path}. Пропускать ${DASH_MX_SKIP_LABELS[decoded.skip] || decoded.skip}. `
-      : dashMxPlace.param
-        ? `Ключ ${dashMxPlace.param}. Пропускать значение. `
-        : "Пропускать значение. ";
+      ? `${dashMxSkipTitle(dashMxPlace.source, decoded.skip)} Путь ${decoded.path}. `
+      : dashMxPlace.source === "WEBSOCKET_UPSTREAM" && dashMxPlace.param
+        ? `${dashMxSkipTitle(dashMxPlace.source, "value")} Путь ${dashMxPlace.param}. `
+        : dashMxPlace.param
+          ? `Ключ ${dashMxPlace.param}. Пропускать значение. `
+          : "Пропускать значение. ";
     setSkipStatus(`${hint}Значение — выражение из поля PCRE.`, false);
     choices.hidden = !choices.hidden;
   });
@@ -2503,6 +2594,7 @@ globalThis.dashMatchPause = dashMatchPause;
 
 if (typeof pluginSetting === "function") {
   pluginSetting("matchBeside", false, dashMxApplyBesideSetting);
+  pluginSetting("matchInfo", false, dashMxApplyInfoSetting);
 }
 
 function dashMatchReload(theme) {

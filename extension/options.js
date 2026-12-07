@@ -12,6 +12,7 @@ const OPTIONS = [
   { id: "compare-rules", key: "compareRules", fallback: "experimental" },
   { id: "exclusions-summary", key: "exclusionsSummary", fallback: true },
   { id: "match-beside", key: "matchBeside", fallback: false },
+  { id: "match-info", key: "matchInfo", fallback: false },
   { id: "filter-bar", key: "filterBar", fallback: false },
   { id: "filter-bar-debug", key: "filterBarDebug", fallback: false },
   { id: "decode-json-visual", key: "decodeJsonVisual", fallback: false },

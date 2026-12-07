@@ -759,6 +759,8 @@ function skipPartView(item) {
     REQUEST_JSON: "В JSON",
     REQUEST_XML: "В XML",
     REQUEST_FILES: "В загружаемом файле",
+    WEBSOCKET_UPSTREAM: "При передаче данных по WebSocket",
+    WEBSOCKET_DOWNSTREAM: "При передаче данных по WebSocket от клиента",
   };
   const what = {
     key: "ключ",
@@ -774,6 +776,7 @@ function skipPartView(item) {
     html_entities: "сущности HTML",
     ascii_hex: "ASCII hex",
     gzip: "GZIP",
+    filename: "имя файла",
   }[String(item.skip || "value").toLowerCase()] || "значение";
   const conditions = item.conditions && typeof item.conditions === "object" && !Array.isArray(item.conditions) ? item.conditions : {};
   const key = conditions.if_key != null ? String(conditions.if_key) : (conditions.key != null ? String(conditions.key) : "");
