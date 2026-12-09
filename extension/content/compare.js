@@ -53,6 +53,8 @@ let compareStopped = false;
 let compareExperimental = false;
 let comparePageOverride = null;
 let compareHost = null;
+let compareLogLines = [];
+let compareLogSeen = 0;
 
 function compareDialogHost() {
   if (compareHost && compareHost.isConnected) {
@@ -1199,13 +1201,16 @@ function buildRuleParts(policyDetails, templateDetails, actionNames) {
 async function loadActionNames() {
   try {
     const names = {};
-    for (const item of itemsOf(await api("/config/actions"))) {
+    const body = await compareTimed("GET /config/actions", () => api("/config/actions"));
+    for (const item of itemsOf(body)) {
       if (item && item.id) {
         names[item.id] = item.name || item.id;
       }
     }
+    compareLog(`действий ${Object.keys(names).length}`);
     return names;
   } catch (error) {
+    compareLog("список действий не прочитан, имена действий останутся пустыми");
     return {};
   }
 }
@@ -2518,7 +2523,153 @@ function openComparePanel(parent, page, onClose) {
   return true;
 }
 
+function compareLogMount() {
+  const host = compareDialogHost();
+  if (!host || !host.isConnected) {
+    return null;
+  }
+  if (host.classList.contains("ptaf-mx-compare")) {
+    return host;
+  }
+  const theme = host.shadowRoot && host.shadowRoot.querySelector(".ptaf-theme");
+  return (theme && theme.querySelector(".ptaf-compare-dialog")) || null;
+}
+
+function compareLogPanel() {
+  const mount = compareLogMount();
+  if (!mount) {
+    return null;
+  }
+  let panel = mount.querySelector(".ptaf-compare-log");
+  if (panel) {
+    return panel;
+  }
+  panel = document.createElement("div");
+  panel.className = "ptaf-fb-debug ptaf-compare-log is-collapsed";
+  const head = document.createElement("div");
+  head.className = "ptaf-fb-debug-head";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "ptaf-fb-debug-toggle";
+  toggle.textContent = "Лог";
+  toggle.setAttribute("aria-expanded", "false");
+  const count = document.createElement("span");
+  count.className = "ptaf-fb-debug-count";
+  count.hidden = true;
+  count.textContent = "0";
+  toggle.append(count);
+  toggle.addEventListener("click", () => {
+    const open = panel.classList.toggle("is-open");
+    panel.classList.toggle("is-collapsed", !open);
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      compareLogSeen = compareLogLines.length;
+      count.hidden = true;
+      count.textContent = "0";
+      const body = panel.querySelector(".ptaf-fb-debug-log");
+      if (body) {
+        body.scrollTop = body.scrollHeight;
+      }
+    }
+  });
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.className = "ptaf-fb-debug-clear";
+  clear.textContent = "Очистить";
+  clear.addEventListener("click", () => {
+    compareLogLines.length = 0;
+    compareLogSeen = 0;
+    compareLogSync();
+  });
+  const hide = document.createElement("button");
+  hide.type = "button";
+  hide.className = "ptaf-fb-debug-hide";
+  hide.textContent = "Скрыть";
+  hide.addEventListener("click", () => {
+    panel.classList.remove("is-open");
+    panel.classList.add("is-collapsed");
+    toggle.setAttribute("aria-expanded", "false");
+  });
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "ptaf-fb-debug-copy";
+  copy.textContent = "Скопировать лог";
+  copy.addEventListener("click", () => {
+    const text = compareLogLines.join("\n");
+    const finish = (ok) => {
+      copy.textContent = ok ? "Скопировано" : "Не удалось";
+      setTimeout(() => {
+        if (copy.isConnected) {
+          copy.textContent = "Скопировать лог";
+        }
+      }, 1200);
+    };
+    if (!text) {
+      copy.textContent = "Пусто";
+      setTimeout(() => {
+        if (copy.isConnected) {
+          copy.textContent = "Скопировать лог";
+        }
+      }, 1200);
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => finish(true)).catch(() => {
+        finish(typeof copyWithTextarea === "function" && copyWithTextarea(text));
+      });
+      return;
+    }
+    finish(typeof copyWithTextarea === "function" && copyWithTextarea(text));
+  });
+  const actions = document.createElement("div");
+  actions.className = "ptaf-fb-debug-actions";
+  actions.append(toggle, hide, copy, clear);
+  const title = document.createElement("span");
+  title.className = "ptaf-fb-debug-title";
+  title.textContent = "Лог сравнения";
+  head.append(title, actions);
+  const body = document.createElement("pre");
+  body.className = "ptaf-fb-debug-log";
+  panel.append(head, body);
+  mount.append(panel);
+  return panel;
+}
+
+function compareLogSync() {
+  const panel = compareLogPanel();
+  if (!panel) {
+    return;
+  }
+  const log = panel.querySelector(".ptaf-fb-debug-log");
+  if (log) {
+    log.textContent = compareLogLines.length ? `${compareLogLines.join("\n")}\n` : "";
+    log.scrollTop = log.scrollHeight;
+  }
+  const count = panel.querySelector(".ptaf-fb-debug-count");
+  if (!count) {
+    return;
+  }
+  const fresh = Math.max(0, compareLogLines.length - compareLogSeen);
+  count.textContent = String(fresh);
+  count.hidden = !panel.classList.contains("is-collapsed") || fresh === 0;
+}
+
 function compareLog(message) {
+  const now = new Date();
+  const stamp = String(now.getMinutes()).padStart(2, "0") + ":"
+    + String(now.getSeconds()).padStart(2, "0") + "."
+    + String(now.getMilliseconds()).padStart(3, "0");
+  compareLogLines.push(`${stamp}  ${message}`);
+  if (compareLogLines.length > 200) {
+    const dropped = compareLogLines.length - 200;
+    compareLogLines.splice(0, dropped);
+    compareLogSeen = Math.max(0, compareLogSeen - dropped);
+  }
+  try {
+    compareLogSync();
+  } catch (error) {
+    // Строка уже сохранена, сбой отрисовки лога не должен останавливать сравнение.
+  }
   if (typeof dashMxLog === "function") {
     dashMxLog(message);
   }
@@ -2585,7 +2736,13 @@ async function loadCompare(host) {
   compareState.mode = "policy";
   compareState.overridden = false;
   compareState.linkedPolicies = [];
-  compareLog("запускаю чтение правил");
+  let version = "";
+  try {
+    version = chrome.runtime.getManifest().version;
+  } catch (error) {
+    version = "";
+  }
+  compareLog(`запускаю чтение правил${version ? `, версия ${version}` : ""}`);
   try {
     renderCompareDialog();
     const page = parseComparePage();
@@ -2660,6 +2817,13 @@ async function loadCompare(host) {
         }
         const selected = compareState.policies.find((item) => item.id === compareState.policyId);
         compareState.policyName = selected && selected.name ? selected.name : compareState.policyId;
+      }
+      compareLog(compareState.mode === "vendor"
+        ? "политик на шаблоне нет, сравниваю шаблон с набором правил"
+        : `сравниваю с политикой «${compareState.policyName}»`);
+      await loadCompareRules(page, token, host);
+      if (!compareAlive(token, host)) {
+        return;
       }
     }
   } catch (error) {
@@ -2759,7 +2923,8 @@ async function loadVendorCompare(page, token, host) {
   }
   compareState.templatePath = "";
   compareState.policyPath = `/config/policies/templates/user/${compareState.templateId}/rules/${templateRule.id}`;
-  const templateDetails = await api(compareState.policyPath);
+  compareLog(`карточка шаблона ${compareState.policyPath}`);
+  const templateDetails = await compareTimed(compareState.policyPath, () => api(compareState.policyPath));
   if (!compareAlive(token, host)) {
     return;
   }
@@ -2767,7 +2932,16 @@ async function loadVendorCompare(page, token, host) {
   let vendorDetails = null;
   if (vendorId) {
     if (!compareState.ruleSets.length || !compareState.vendorIds.includes(vendorId)) {
-      const vendor = await api(`/config/policies/templates/vendor/${vendorId}`).catch(() => null);
+      let vendor = null;
+      try {
+        vendor = await compareTimed(
+          `GET /config/policies/templates/vendor/${vendorId}`,
+          () => api(`/config/policies/templates/vendor/${vendorId}`)
+        );
+      } catch (error) {
+        compareLog(`набор ${vendorId} не прочитан, сравнение продолжится без его имени`);
+        vendor = null;
+      }
       if (!compareAlive(token, host)) {
         return;
       }
@@ -2785,7 +2959,8 @@ async function loadVendorCompare(page, token, host) {
     }
     if (vendorRule) {
       compareState.templatePath = `/config/policies/templates/vendor/${vendorId}/rules/${vendorRule.id}`;
-      vendorDetails = await api(compareState.templatePath);
+      compareLog(`карточка набора ${compareState.templatePath}`);
+      vendorDetails = await compareTimed(compareState.templatePath, () => api(compareState.templatePath));
     }
   }
   if (!compareAlive(token, host)) {
@@ -2805,8 +2980,10 @@ async function loadVendorCompare(page, token, host) {
   if (!compareAlive(token, host)) {
     return;
   }
+  compareLog("собираю части правила");
   applyComparedRules(vendorDetails, templateDetails, actionNames);
   compareState.note = "";
+  compareLog(`сравнение готово, частей ${compareState.parts.length}, пропускаемых ${compareState.templateSkip.length}/${compareState.policySkip.length}`);
   renderCompareDialog();
 }
 
@@ -2870,6 +3047,7 @@ async function loadCompareRules(page, token, host) {
   if (!compareAlive(token, host)) {
     return;
   }
+  compareLog("собираю части правила");
   applyComparedRules(templateDetails, policyDetails, actionNames);
   compareState.rows = [];
   compareState.note = "";

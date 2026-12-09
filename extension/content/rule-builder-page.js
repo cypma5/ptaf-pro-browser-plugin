@@ -1,34 +1,86 @@
 (function () {
-  if (window.__ptafRuleBuilderPage) {
+  if (window.__ptafRuleBuilderPage === 2) {
     return;
   }
-  window.__ptafRuleBuilderPage = true;
+  window.__ptafRuleBuilderPage = 2;
+
+  function considerMonaco(exp) {
+    if (exp && exp.editor && typeof exp.editor.getEditors === "function") {
+      window.__ptafRuleMonaco = exp.editor;
+      return exp.editor;
+    }
+    return null;
+  }
 
   function monacoApi() {
     if (window.__ptafRuleMonaco) {
       return window.__ptafRuleMonaco;
     }
-    const chunk = window.webpackChunkwaf_ui_ng;
-    if (!chunk || typeof chunk.push !== "function") {
-      return null;
-    }
+    const names = Object.keys(window);
     let req = window.__ptafRuleRequire;
     if (!req) {
-      try {
-        chunk.push([["ptaf-rb-monaco"], {}, function (next) {
-          req = next;
-        }]);
-        window.__ptafRuleRequire = req;
-      } catch (error) {
-        return null;
+      for (let index = 0; index < names.length; index += 1) {
+        if (names[index].indexOf("webpackChunk") !== 0) {
+          continue;
+        }
+        const chunk = window[names[index]];
+        if (!chunk || typeof chunk.push !== "function") {
+          continue;
+        }
+        try {
+          chunk.push([["ptaf-rb-monaco"], {}, function (next) {
+            req = next;
+          }]);
+        } catch (error) {
+          req = null;
+        }
+        if (req) {
+          break;
+        }
+      }
+      window.__ptafRuleRequire = req;
+    }
+    if (!req) {
+      return null;
+    }
+    const cache = req.c || {};
+    for (const id in cache) {
+      const found = considerMonaco(cache[id] && cache[id].exports);
+      if (found) {
+        return found;
       }
     }
-    const cache = (req && req.c) || {};
-    for (const id in cache) {
-      const exp = cache[id] && cache[id].exports;
-      if (exp && exp.editor && typeof exp.editor.getEditors === "function") {
-        window.__ptafRuleMonaco = exp.editor;
-        return exp.editor;
+    const factories = req.m || {};
+    const ids = Object.keys(factories);
+    let fallback = "";
+    for (let index = 0; index < ids.length; index += 1) {
+      if (cache[ids[index]] || typeof factories[ids[index]] !== "function") {
+        continue;
+      }
+      let source = "";
+      try {
+        source = Function.prototype.toString.call(factories[ids[index]]);
+      } catch (error) {
+        continue;
+      }
+      if (source.indexOf("createDiffEditor") !== -1) {
+        try {
+          const found = considerMonaco(req(ids[index]));
+          if (found) {
+            return found;
+          }
+        } catch (error) {
+          /* not the editor module */
+        }
+      } else if (!fallback && source.indexOf("getEditors") !== -1 && source.length < 200000) {
+        fallback = ids[index];
+      }
+    }
+    if (fallback) {
+      try {
+        return considerMonaco(req(fallback));
+      } catch (error) {
+        return null;
       }
     }
     return null;
@@ -49,16 +101,23 @@
     const api = monacoApi();
     const root = fieldRoot();
     const node = root && root.querySelector(".monaco-editor");
-    if (!api || !node || typeof api.getEditors !== "function") {
+    if (!api || typeof api.getEditors !== "function") {
       return null;
     }
     const list = api.getEditors();
     for (let index = 0; index < list.length; index += 1) {
-      if (list[index].getDomNode && list[index].getDomNode() === node) {
+      const dom = list[index].getDomNode && list[index].getDomNode();
+      if (!dom) {
+        continue;
+      }
+      if (node && (dom === node || dom.contains(node) || node.contains(dom))) {
+        return list[index];
+      }
+      if (root && root.contains(dom)) {
         return list[index];
       }
     }
-    return null;
+    return list.length === 1 ? list[0] : null;
   }
 
   function readText() {
@@ -67,8 +126,11 @@
       return String(current.getValue() || "").replace(/\u00a0/g, " ");
     }
     const root = fieldRoot();
-    const lines = root && root.querySelector(".view-lines");
-    return lines ? String(lines.innerText || "").replace(/\u00a0/g, " ") : "";
+    const area = root && root.querySelector("textarea.inputarea");
+    if (!area) {
+      return null;
+    }
+    return String(area.value || "").replace(/\u00a0/g, " ");
   }
 
   function zoneHandler(node, name) {
@@ -302,7 +364,12 @@
     const op = root.getAttribute("data-ptaf-rb-op");
     try {
       if (op === "read") {
-        root.setAttribute("data-ptaf-rb-text", readText());
+        const text = readText();
+        if (text == null) {
+          root.setAttribute("data-ptaf-rb-result", "0");
+          return;
+        }
+        root.setAttribute("data-ptaf-rb-text", text);
         root.setAttribute("data-ptaf-rb-result", "1");
         return;
       }
