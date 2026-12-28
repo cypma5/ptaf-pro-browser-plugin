@@ -75,7 +75,7 @@ function transferRulePage() {
       ruleRef: match[3],
     };
   }
-  const tail = path.match(new RegExp(`/rules/rule/(${TRANSFER_UUID})`, "i"));
+  const tail = path.match(new RegExp(`/rules/(?:rule|user_rule)/(${TRANSFER_UUID})`, "i"));
   if (!tail) {
     return null;
   }
@@ -265,6 +265,12 @@ function transferSlot(page) {
   const named = document.querySelector(".waf-modal-active .top-panel .rules-actions, .top-panel .rules-actions");
   if (named && transferVisible(named)) {
     return named;
+  }
+  if (typeof ptafRuleListHost === "function") {
+    const legacy = ptafRuleListHost();
+    if (legacy && transferVisible(legacy) && !legacy.classList.contains("rules-actions")) {
+      return legacy;
+    }
   }
   const panel = transferPanel();
   if (!panel) {
@@ -2026,7 +2032,7 @@ function transferOpenUserRulesSet() {
   const headers = [...surface.querySelectorAll("ptaf-form-card-header .content")];
   for (let index = headers.length - 1; index >= 0; index -= 1) {
     const header = headers[index];
-    if (header.closest("ptaf-user-rule-form-card, ptaf-user-rule-base-form")) {
+    if (header.closest(typeof ptafUserRuleCardSelector === "function" ? ptafUserRuleCardSelector() : "ptaf-user-rule-form-card, ptaf-user-rule-base-form, ptaf-add-rule-card")) {
       continue;
     }
     const text = transferHeaderText(header);
@@ -2068,6 +2074,10 @@ function transferSetToolbar() {
     }
     node = node.parentElement;
   }
+  const panel = search.closest(".top-panel") || transferPanel();
+  if (panel && surface.contains(panel)) {
+    return { slot: panel, before: null };
+  }
   return null;
 }
 
@@ -2108,7 +2118,7 @@ function transferEmptySetHeader() {
   const nodes = surface.querySelectorAll("ptaf-form-card-header .content");
   for (let index = nodes.length - 1; index >= 0; index -= 1) {
     const content = nodes[index];
-    if (!transferLaidOut(content) || (content.closest && content.closest("ptaf-user-rule-form-card, ptaf-user-rule-base-form, #" + TRANSFER_BAR_ID))) {
+    if (!transferLaidOut(content) || (content.closest && content.closest((typeof ptafUserRuleCardSelector === "function" ? ptafUserRuleCardSelector() : "ptaf-user-rule-form-card, ptaf-user-rule-base-form, ptaf-add-rule-card") + ", #" + TRANSFER_BAR_ID))) {
       continue;
     }
     const copy = content.cloneNode(true);
@@ -2206,8 +2216,11 @@ function transferRuleEditorNode() {
 }
 
 function transferUserRuleHeader() {
+  const cards = typeof ptafUserRuleCardSelector === "function"
+    ? ptafUserRuleCardSelector()
+    : "ptaf-user-rule-form-card, ptaf-user-rule-base-form, ptaf-add-rule-card";
   const nodes = document.querySelectorAll(
-    "ptaf-user-rule-form-card ptaf-form-card-header .content, ptaf-user-rule-base-form ptaf-form-card-header .content"
+    cards.split(",").map((card) => card.trim() + " ptaf-form-card-header .content").join(", ")
   );
   for (let index = nodes.length - 1; index >= 0; index -= 1) {
     const content = nodes[index];

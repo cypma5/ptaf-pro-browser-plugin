@@ -59,6 +59,7 @@ const PTAF_FILES = [
   "content/regex-rail.js",
   "content/regex-helper.js",
   "content/dashboard-matches.js",
+  "content/dashboard-health.js",
   "content/dashboard.js",
   "content/compare.js",
   "content/exclusions.js",

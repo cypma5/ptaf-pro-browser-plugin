@@ -30,9 +30,42 @@
     return null;
   }
 
+  function filterInputHost() {
+    return document.querySelector("ptaf-filter-input")
+      || document.querySelector("ptaf-events-filter ptaf-monaco-editor")
+      || document.querySelector("ptaf-events-filter");
+  }
+
+  function filterMonacoNode() {
+    return document.querySelector("ptaf-filter-input .monaco-editor")
+      || document.querySelector("ptaf-events-filter .monaco-editor");
+  }
+
+  function filterViewLines() {
+    return document.querySelector("ptaf-filter-input .view-lines")
+      || document.querySelector("ptaf-events-filter .view-lines");
+  }
+
+  function clickNativeApply() {
+    const host = document.querySelector("ptaf-events-filter");
+    if (!host) {
+      return false;
+    }
+    const named = host.querySelector("ptaf-button.filter-apply button, button.filter-apply");
+    const button = named || Array.prototype.find.call(host.querySelectorAll("button"), function (item) {
+      return /^(Apply|Применить)$/i.test((item.textContent || "").replace(/\s+/g, " ").trim());
+    });
+    if (!button) {
+      return false;
+    }
+    button.disabled = false;
+    button.click();
+    return true;
+  }
+
   function editor() {
     const api = monacoApi();
-    const node = document.querySelector("ptaf-filter-input .monaco-editor");
+    const node = filterMonacoNode();
     if (!api || !node || typeof api.getEditors !== "function") {
       return null;
     }
@@ -107,13 +140,24 @@
   }
 
   function listeners(name) {
-    const input = document.querySelector("ptaf-filter-input");
+    const hosts = [
+      document.querySelector("ptaf-filter-input"),
+      document.querySelector("ptaf-events-filter ptaf-monaco-editor"),
+      document.querySelector("ptaf-events-filter"),
+    ];
     const found = [];
-    zoneTasks(input, name).forEach((task) => {
-      const fn = listenerFn(task);
-      if (fn) {
-        found.push(fn);
+    const seen = [];
+    hosts.forEach((input) => {
+      if (!input || seen.indexOf(input) !== -1) {
+        return;
       }
+      seen.push(input);
+      zoneTasks(input, name).forEach((task) => {
+        const fn = listenerFn(task);
+        if (fn) {
+          found.push(fn);
+        }
+      });
     });
     return found;
   }
@@ -308,7 +352,7 @@
   }
 
   function domProbe() {
-    const input = document.querySelector("ptaf-filter-input");
+    const input = filterInputHost();
     const host = document.querySelector("ptaf-events-filter");
     const keys = input ? Object.keys(input).filter((key) => key.indexOf("__") === 0).slice(0, 10) : [];
     let numbers = 0;
@@ -329,9 +373,9 @@
         objects += 1;
       }
     }
-    const lines = document.querySelector("ptaf-filter-input .view-lines");
+    const lines = filterViewLines();
     return [
-      "monacoNode=" + Boolean(document.querySelector("ptaf-filter-input .monaco-editor")),
+      "monacoNode=" + Boolean(filterMonacoNode()),
       "lines=" + (lines ? normalize(lines.innerText).length : 0),
       "ctx n=" + numbers + " a=" + arrays + " o=" + objects,
       "ids=" + (ids.join(",") || "none"),
@@ -389,13 +433,13 @@
     if (current && typeof current.getValue === "function") {
       return normalize(current.getValue());
     }
-    const lines = document.querySelector("ptaf-filter-input .view-lines");
+    const lines = filterViewLines();
     return lines ? normalize(lines.innerText) : "";
   }
 
   function findComponent(method) {
     const nodes = [];
-    const input = document.querySelector("ptaf-filter-input");
+    const input = filterInputHost();
     for (let node = input; node; node = node.parentElement) {
       nodes.push(node);
     }
@@ -568,9 +612,9 @@
       build: pageBuild(),
       path: "",
       ok: false,
-      input: Boolean(document.querySelector("ptaf-filter-input")),
+      input: Boolean(filterInputHost()),
       host: Boolean(document.querySelector("ptaf-events-filter")),
-      context: contextKind(document.querySelector("ptaf-filter-input")),
+      context: contextKind(filterInputHost()),
     };
     info.probe = [lviewReport, domProbe()].filter(Boolean).join(" ");
     try {
@@ -590,7 +634,10 @@
         info.change = change.length;
         info.apply = apply.length;
         if (!change.length || !apply.length) {
-          info.path = "no-listeners";
+          info.path = "native-apply";
+          writeEditor(field, text);
+          info.ok = clickNativeApply();
+          info.after = snapshot(parent, field);
         } else {
           info.path = "zone";
           change.forEach((fn) => fn(text));

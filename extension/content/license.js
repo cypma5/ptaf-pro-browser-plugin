@@ -107,13 +107,9 @@ function syncLicense() {
     return;
   }
   const seen = new Set();
-  document.querySelectorAll("h4").forEach((heading) => {
-    const kind = licenseKind(heading.textContent || "");
-    if (!kind) {
-      return;
-    }
-    const value = heading.nextElementSibling;
-    if (!value || value.tagName !== "P") {
+  const consider = (heading, value) => {
+    const kind = licenseKind(heading && (heading.textContent || ""));
+    if (!kind || !value) {
       return;
     }
     seen.add(value);
@@ -124,6 +120,18 @@ function syncLicense() {
       return;
     }
     paintLicense(value, source, licenseZero(source) ? " · без ограничений" : "");
+  };
+  document.querySelectorAll("h4").forEach((heading) => {
+    const value = heading.nextElementSibling;
+    if (value && value.tagName === "P") {
+      consider(heading, value);
+    }
+  });
+  document.querySelectorAll("dt, th, label, .label, td:first-child").forEach((heading) => {
+    const value = heading.nextElementSibling;
+    if (value) {
+      consider(heading, value);
+    }
   });
   document.querySelectorAll(".ptaf-license-note").forEach((span) => {
     if (!seen.has(span.parentElement)) {
@@ -159,7 +167,7 @@ function licenseRelevant(node) {
   if (element.closest(".ptaf-license-note")) {
     return false;
   }
-  return Boolean(element.closest("ptaf-help, .form-fields"));
+  return Boolean(element.closest("ptaf-help, .form-fields, table, .license, ptaf-licenses"));
 }
 
 function watchLicense() {
@@ -174,7 +182,7 @@ function watchLicense() {
           scheduleLicense();
           return;
         }
-        if (node.nodeType === 1 && node.querySelector && node.querySelector("ptaf-help, .form-fields")) {
+        if (node.nodeType === 1 && node.querySelector && node.querySelector("ptaf-help, .form-fields, table, .license, ptaf-licenses")) {
           scheduleLicense();
           return;
         }

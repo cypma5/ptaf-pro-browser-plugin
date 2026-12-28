@@ -328,8 +328,11 @@ async function dashEventsLoad(theme, reloadRps) {
       let payload;
       try {
         payload = await api(dashEvUrl("monitoring/core_rps", query));
+        if (payload == null || typeof payload !== "object") {
+          throw Object.assign(new Error("empty"), { status: 404 });
+        }
       } catch (error) {
-        if (!(error && error.status === 404) || dashEvInstall) {
+        if (dashEvInstall || !(error && (error.status === 404 || error.status === 405 || error.message === "empty"))) {
           throw error;
         }
         payload = await api("/metrics/timeseries", {

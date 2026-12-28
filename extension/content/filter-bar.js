@@ -1008,8 +1008,48 @@ function filterBarIcon(kind) {
   return svg;
 }
 
+function filterBarInputHost() {
+  if (typeof ptafFilterInputHost === "function") {
+    return ptafFilterInputHost();
+  }
+  return document.querySelector("ptaf-filter-input")
+    || document.querySelector("ptaf-events-filter ptaf-monaco-editor")
+    || document.querySelector("ptaf-events-filter");
+}
+
+function filterBarMonacoNode() {
+  if (typeof ptafFilterMonacoNode === "function") {
+    return ptafFilterMonacoNode();
+  }
+  return document.querySelector("ptaf-filter-input .monaco-editor")
+    || document.querySelector("ptaf-events-filter .monaco-editor");
+}
+
+function filterBarViewLines() {
+  if (typeof ptafFilterViewLines === "function") {
+    return ptafFilterViewLines();
+  }
+  return document.querySelector("ptaf-filter-input .view-lines")
+    || document.querySelector("ptaf-events-filter .view-lines");
+}
+
+function clickNativeFilterApply() {
+  const host = document.querySelector("ptaf-events-filter");
+  if (!host) {
+    return false;
+  }
+  const named = host.querySelector("ptaf-button.filter-apply button, button.filter-apply");
+  const button = named || [...host.querySelectorAll("button")].find((item) => /^(Apply|Применить)$/i.test((item.textContent || "").trim()));
+  if (!button) {
+    return false;
+  }
+  button.disabled = false;
+  button.click();
+  return true;
+}
+
 function editorHandler(eventName) {
-  const input = document.querySelector("ptaf-filter-input");
+  const input = filterBarInputHost();
   const tasks = input && input[`__zone_symbol__${eventName}false`];
   const task = tasks && tasks[0];
   if (!task || typeof task.callback !== "function") {
@@ -1083,7 +1123,7 @@ function filterBarMonacoApi() {
 
 function filterEditor() {
   const api = filterBarMonacoApi();
-  const node = document.querySelector("ptaf-filter-input .monaco-editor");
+  const node = filterBarMonacoNode();
   if (!api || !node || typeof api.getEditors !== "function") {
     return null;
   }
@@ -1125,7 +1165,7 @@ function readEditorText() {
   if (editor && typeof editor.getValue === "function") {
     return editor.getValue().replace(/\u00a0/g, " ").replace(/\s*\n\s*/g, " ").trim();
   }
-  const lines = document.querySelector("ptaf-filter-input .view-lines");
+  const lines = filterBarViewLines();
   if (!lines) {
     return "";
   }
@@ -1179,6 +1219,9 @@ function writeFilter(text) {
     } catch (error) {
       return wrote;
     }
+  }
+  if (!apply && clickNativeFilterApply()) {
+    wrote = true;
   }
   return wrote;
 }

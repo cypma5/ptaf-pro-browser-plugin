@@ -13,11 +13,13 @@ const OPTIONS = [
   { id: "exclusions-summary", key: "exclusionsSummary", fallback: true },
   { id: "match-beside", key: "matchBeside", fallback: false },
   { id: "match-info", key: "matchInfo", fallback: false },
+  { id: "traffic-settings", key: "trafficSettings", fallback: false },
   { id: "filter-bar", key: "filterBar", fallback: false },
   { id: "filter-bar-debug", key: "filterBarDebug", fallback: false },
   { id: "decode-json-visual", key: "decodeJsonVisual", fallback: false },
   { id: "user-rule-builder", key: "userRuleBuilder", fallback: false },
   { id: "selection-decode", key: "selectionDecode", fallback: false },
+  { id: "event-blacklist", key: "eventBlacklist", fallback: true },
 ];
 
 chrome.storage.local.get(null, (items) => {

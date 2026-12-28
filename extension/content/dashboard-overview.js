@@ -1263,6 +1263,9 @@ function dashOvPoints(payload) {
 
 function dashOvResult(settled) {
   if (settled.status === "fulfilled") {
+    if (settled.value == null || typeof settled.value !== "object") {
+      return { ok: false, error: "Метрика в этой версии отсутствует" };
+    }
     return { ok: true, data: settled.value };
   }
   return { ok: false, error: settled.reason && settled.reason.message ? settled.reason.message : "Не удалось прочитать данные" };
@@ -1373,7 +1376,14 @@ function dashOvFillApps(theme) {
 }
 
 function dashOvGone(settled) {
-  return settled.status === "rejected" && settled.reason && settled.reason.status === 404;
+  if (!settled) {
+    return false;
+  }
+  if (settled.status === "fulfilled") {
+    return settled.value == null || typeof settled.value !== "object";
+  }
+  const status = settled.reason && settled.reason.status;
+  return status === 404 || status === 405 || status === 501;
 }
 
 function dashOvChartTotal(settled) {
@@ -2138,6 +2148,16 @@ function dashOverviewArm(theme) {
     }
   }, 15000);
 }
+
+function dashOverviewFocusApp(id, install) {
+  dashOvSelected = new Set(id ? [id] : []);
+  if (typeof install === "string") {
+    dashOvInstall = install;
+    dashOvTouched = true;
+  }
+}
+
+globalThis.dashOverviewFocusApp = dashOverviewFocusApp;
 
 function dashOverviewOpen(theme) {
   dashOvActive = true;

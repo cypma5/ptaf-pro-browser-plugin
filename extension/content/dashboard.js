@@ -111,28 +111,31 @@ function dashWorst(left, right) {
   return (rank[right] || 0) > (rank[left] || 0) ? right : left;
 }
 
-function dashAppTone(mode) {
-  if (mode === "ACTIVE_DETECTION" || mode === "PASSIVE") {
-    return "warn";
+function dashAppMode(mode) {
+  if (mode === "PASSIVE") {
+    return "passive";
   }
-  return "ok";
+  if (mode === "ACTIVE_DETECTION") {
+    return "detect";
+  }
+  return "active";
 }
 
-function dashBackendTone(enabled, status) {
-  if (enabled === false) {
-    return "bad";
-  }
-  if (status === "STANDBY") {
-    return "warn";
-  }
-  return "ok";
+function dashWorstMode(left, right) {
+  const rank = { active: 0, detect: 1, passive: 2 };
+  return (rank[right] || 0) > (rank[left] || 0) ? right : left;
+}
+
+function dashWeight(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 1;
 }
 
 function dashProfileBackends(profile) {
   const list = profile && Array.isArray(profile.backends) ? profile.backends : [];
   return list.map((item) => {
     if (typeof item === "string") {
-      return { id: item, enabled: true, status: "" };
+      return { id: item, enabled: true, status: "", weight: 1 };
     }
     if (!item || typeof item !== "object") {
       return null;
@@ -145,8 +148,384 @@ function dashProfileBackends(profile) {
       id: String(id),
       enabled: item.enabled !== false,
       status: item.status ? String(item.status) : "",
+      weight: dashWeight(item.weight),
+      health: item.health_status || item.health || "",
     };
   }).filter(Boolean);
+}
+
+function dashRememberRole(node, status) {
+  if (status === "STANDBY") {
+    node.roles.add("active");
+  } else if (status === "BACKUP") {
+    node.roles.add("backup");
+  }
+}
+
+function dashRememberWeight(node, method, weight) {
+  if (method !== "ROUND_ROBIN" || !Number.isFinite(weight)) {
+    return;
+  }
+  if (node.weights.indexOf(weight) === -1) {
+    node.weights.push(weight);
+    node.weights.sort((left, right) => left - right);
+  }
+}
+
+function dashHealthProtocol(profile) {
+  const check = profile && (profile.health_check || profile.active_health_check || profile.healthcheck);
+  if (check && typeof check === "object") {
+    return String(check.protocol || check.type || check.check_protocol || "");
+  }
+  return profile && profile.check_protocol ? String(profile.check_protocol) : "";
+}
+
+function dashHealthState(value) {
+  if (typeof value === "boolean") {
+    return value;
+  }
+  if (value && typeof value === "object") {
+    if (typeof value.healthy === "boolean") {
+      return value.healthy;
+    }
+    const nested = value.status || value.state || value.health || value.health_status || value.result;
+    if (nested && nested !== value) {
+      return dashHealthState(nested);
+    }
+    return null;
+  }
+  const status = String(value || "").trim().toUpperCase();
+  if (status === "HEALTHY" || status === "UP" || status === "OK" || status === "SUCCESS" || status === "TRUE" || status === "AVAILABLE" || status === "REACHABLE") {
+    return true;
+  }
+  if (status === "UNHEALTHY" || status === "DOWN" || status === "FAILED" || status === "ERROR" || status === "FALSE" || status === "UNAVAILABLE" || status === "UNREACHABLE" || status === "NOT_AVAILABLE" || status === "DISABLED" || status === "UNKNOWN") {
+    return false;
+  }
+  return null;
+}
+
+function dashHealthLabel(value, healthy) {
+  const status = String(value || "").trim().toLowerCase();
+  if (status === "disabled") {
+    return "Disabled";
+  }
+  if (status === "unknown") {
+    return "Unknown";
+  }
+  return healthy ? "Healthy" : "Unhealthy";
+}
+
+function dashHealthTarget(address, port) {
+  const host = address ? String(address) : "";
+  if (!host) {
+    return "";
+  }
+  if (port == null || port === "") {
+    return host;
+  }
+  return `${host}:${port}`;
+}
+
+function dashHealthRows(body) {
+  if (!body) {
+    return [];
+  }
+  const list = Array.isArray(body)
+    ? body
+    : (body.items || body.checks || body.results || body.statuses || body.backends || []);
+  return Array.isArray(list) ? list : [];
+}
+
+function dashHealthForProfile(profile, extra) {
+  const lines = [];
+  const seen = new Set();
+  const protocol = dashHealthProtocol(profile);
+  const profileId = profile && profile.id ? String(profile.id) : "";
+  const profileName = profile && (profile.name || profile.id) || "";
+
+  function add(row) {
+    if (!row) {
+      return;
+    }
+    const healthy = row.healthy != null ? row.healthy : dashHealthState(row.status || row.state || row.health || row.health_status);
+    if (healthy == null) {
+      return;
+    }
+    const backendId = String(row.backend_id || row.backendId || row.id || "");
+    const address = row.address || row.host || "";
+    const port = row.port;
+    const target = dashHealthTarget(address, port);
+    const key = `${backendId}|${target}|${healthy}`;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    lines.push({
+      profile: row.profile || row.traffic_profile_name || row.profile_name || profileName,
+      protocol: row.protocol || row.check_protocol || protocol,
+      healthy,
+      target,
+      backendId,
+    });
+  }
+
+  dashProfileBackends(profile).forEach((bound) => {
+    if (!bound.health) {
+      return;
+    }
+    const health = bound.health;
+    add({
+      backendId: bound.id,
+      status: health,
+      protocol: (health && health.protocol) || protocol,
+      address: health && (health.address || health.host),
+      port: health && health.port,
+    });
+  });
+  const nested = profile && (profile.health_checks || profile.backend_health || profile.health_status);
+  dashHealthRows(nested).forEach((row) => add(row));
+  (extra || []).forEach((row) => {
+    const rowProfile = String(row.traffic_profile_id || row.profile_id || "");
+    const rowBackend = String(row.backend_id || row.backendId || "");
+    if (rowProfile) {
+      if (profileId && rowProfile !== profileId) {
+        return;
+      }
+    } else if (rowBackend) {
+      const known = dashProfileBackends(profile).some((bound) => bound.id === rowBackend);
+      if (!known) {
+        return;
+      }
+    } else {
+      return;
+    }
+    add(row);
+  });
+  return lines;
+}
+
+function dashApplicationHealthRecords(body) {
+  if (!body || typeof body !== "object") {
+    return [];
+  }
+  if (Array.isArray(body)) {
+    return body;
+  }
+  const list = body.items || body.applications || body.results;
+  if (Array.isArray(list)) {
+    return list;
+  }
+  const skip = new Set(["protocol", "check_protocol", "status", "health"]);
+  const ids = Object.keys(body).filter((key) => !skip.has(key) && body[key] != null && typeof body[key] !== "function");
+  if (!ids.length || ids.some((key) => typeof body[key] !== "object" && typeof body[key] !== "string" && typeof body[key] !== "boolean")) {
+    return [];
+  }
+  return ids.map((id) => {
+    const value = body[id];
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      return Object.assign({ id }, value);
+    }
+    return { id, status: value };
+  });
+}
+
+function dashApplicationRecord(app, records) {
+  const id = app && app.id ? String(app.id) : "";
+  const name = app && app.name ? String(app.name) : "";
+  return (records || []).find((row) => {
+    if (!row || typeof row !== "object") {
+      return false;
+    }
+    const rowId = String(row.application_id || row.app_id || "");
+    if (id && rowId === id) {
+      return true;
+    }
+    const ownId = String(row.id || "");
+    if (id && ownId === id && !row.backend_id && !row.traffic_profile_id) {
+      return true;
+    }
+    const rowName = String(row.application_name || row.app_name || "");
+    return Boolean(name && rowName && rowName === name);
+  }) || null;
+}
+
+function dashLinesFromApplicationRecord(record) {
+  if (!record) {
+    return [];
+  }
+  const protocol = record.probe_type || record.protocol || record.check_protocol || (record.health_check && record.health_check.protocol) || "";
+  const nested = record.traffic_profiles || record.profiles || record.checks || record.backends || record.targets;
+  const lines = [];
+  if (Array.isArray(nested)) {
+    nested.forEach((item) => {
+      if (!item || typeof item !== "object") {
+        return;
+      }
+      const children = item.backends || item.targets;
+      if (Array.isArray(children) && children.length) {
+        children.forEach((child) => {
+          if (!child || typeof child !== "object") {
+            return;
+          }
+          const rawStatus = child.status || child.health || child.health_status || item.status || item.health;
+          const healthy = dashHealthState(rawStatus);
+          if (healthy == null) {
+            return;
+          }
+          lines.push({
+            profile: item.name || item.traffic_profile_name || item.profile_name || "",
+            profileId: String(item.traffic_profile_id || item.profile_id || ""),
+            protocol: child.protocol || item.protocol || protocol,
+            healthy,
+            statusText: dashHealthLabel(rawStatus, healthy),
+            target: dashHealthTarget(child.address || child.host || item.address || item.host, child.port != null ? child.port : item.port),
+            backendId: String(child.backend_id || child.id || ""),
+          });
+        });
+        return;
+      }
+      const healthy = dashHealthState(item.status || item.health || item.health_status || item.state);
+      if (healthy == null) {
+        return;
+      }
+      lines.push({
+        profile: item.name || item.traffic_profile_name || item.profile_name || "",
+        protocol: item.protocol || protocol,
+        healthy,
+        target: dashHealthTarget(item.address || item.host, item.port),
+        backendId: String(item.backend_id || ""),
+      });
+    });
+  }
+  if (lines.length) {
+    return lines;
+  }
+  const healthy = dashHealthState(record.status || record.health || record.health_status || record.state || record.result);
+  if (healthy == null) {
+    return [];
+  }
+  return [{
+    profile: "",
+    protocol,
+    healthy,
+    target: "",
+    backendId: "",
+    aggregate: true,
+  }];
+}
+
+function dashAppHealth(node, profileLinks) {
+  const lines = [];
+  const seen = new Set();
+  if (node.appLines && node.appLines.length) {
+    const onlyAggregate = node.appLines.length === 1 && node.appLines[0].aggregate;
+    if (onlyAggregate) {
+      const summary = node.appLines[0];
+      node.profileRefs.forEach((ref) => {
+        const link = profileLinks.get(ref);
+        if (!link) {
+          return;
+        }
+        if (!link.backends.length) {
+          lines.push({
+            profile: link.name,
+            profileId: String(link.profileId || ""),
+            protocol: summary.protocol || link.healthProtocol || "",
+            healthy: summary.healthy,
+            statusText: summary.statusText,
+            target: "",
+            backendId: "",
+          });
+          return;
+        }
+        link.backends.forEach((bound) => {
+          const catalog = link.backendById.get(bound.id);
+          lines.push({
+            profile: link.name,
+            profileId: String(link.profileId || ""),
+            protocol: summary.protocol || link.healthProtocol || "",
+            healthy: summary.healthy,
+            statusText: summary.statusText,
+            target: catalog ? dashHealthTarget(catalog.address, catalog.port) : "",
+            backendId: bound.id ? String(bound.id) : "",
+          });
+        });
+      });
+    } else {
+      node.appLines.forEach((line) => {
+        let target = line.target;
+        let profile = line.profile;
+        node.profileRefs.forEach((ref) => {
+          const link = profileLinks.get(ref);
+          if (!link) {
+            return;
+          }
+          if (!profile && line.profileId && String(link.profileId) === String(line.profileId)) {
+            profile = link.name;
+          }
+          if (!target && line.backendId) {
+            const catalog = link.backendById.get(line.backendId);
+            if (catalog) {
+              target = dashHealthTarget(catalog.address, catalog.port);
+            }
+          }
+        });
+        lines.push({
+          profile,
+          profileId: line.profileId || "",
+          protocol: line.protocol,
+          healthy: line.healthy,
+          statusText: line.statusText,
+          target,
+          backendId: line.backendId || "",
+        });
+      });
+    }
+    if (lines.length) {
+      return {
+        ok: lines.every((line) => line.healthy),
+        protocol: lines.map((line) => line.protocol).find(Boolean) || "",
+        lines,
+      };
+    }
+  }
+  node.profileRefs.forEach((ref) => {
+    const link = profileLinks.get(ref);
+    if (!link) {
+      return;
+    }
+    (link.health || []).forEach((line) => {
+      let target = line.target;
+      if (!target && line.backendId) {
+        const catalog = link.backendById.get(line.backendId);
+        if (catalog) {
+          target = dashHealthTarget(catalog.address, catalog.port);
+        }
+      }
+      const key = `${link.profileId}|${line.backendId}|${target}|${line.healthy}`;
+      if (seen.has(key)) {
+        return;
+      }
+      seen.add(key);
+      lines.push({
+        profile: line.profile || link.name,
+        profileId: String(link.profileId || line.profileId || ""),
+        protocol: line.protocol || link.healthProtocol || "",
+        healthy: line.healthy,
+        statusText: line.statusText,
+        target,
+        backendId: line.backendId || "",
+      });
+    });
+  });
+  if (!lines.length) {
+    return null;
+  }
+  return {
+    ok: lines.every((line) => line.healthy),
+    protocol: lines.map((line) => line.protocol).find(Boolean) || "",
+    lines,
+  };
 }
 
 function dashListenEndpoints(profile, vipById) {
@@ -315,10 +694,16 @@ function dashBuildGraph(sources) {
         const key = multi && label ? `${endpoint.key}|${label}` : endpoint.key;
         return addListen(Object.assign({}, endpoint, { key }), profile, multi ? label : "").id;
       });
-      profileLinks.set(multi ? `${label}:${profile.id}` : profile.id, {
+      const profileKey = multi ? `${label}:${profile.id}` : profile.id;
+      profileLinks.set(profileKey, {
+        profileId: profile.id || "",
+        name: profile.name || profile.id || "",
+        balancing: profile.balancing_method || "ROUND_ROBIN",
+        healthProtocol: dashHealthProtocol(profile),
         listenIds,
         backends: dashProfileBackends(profile),
         backendById,
+        health: dashHealthForProfile(profile, realm && realm.health && realm.health.rows),
       });
     });
     applications.forEach((app) => {
@@ -334,6 +719,7 @@ function dashBuildGraph(sources) {
           locations: [],
           profileRefs: [],
           tone: "ok",
+          mode: "active",
         };
         appMap.set(appKey, node);
       }
@@ -342,7 +728,11 @@ function dashBuildGraph(sources) {
       }
       dashTextList(app.hosts).forEach((host) => dashUnique(node.hosts, host));
       dashTextList(app.locations).forEach((location) => dashUnique(node.locations, location));
-      node.tone = dashWorst(node.tone, dashAppTone(app.protection_mode));
+      node.mode = dashWorstMode(node.mode, dashAppMode(app.protection_mode));
+      const ownHealth = dashLinesFromApplicationRecord(dashApplicationRecord(app, realm.health && realm.health.applications));
+      if (ownHealth.length) {
+        node.appLines = ownHealth;
+      }
       const refs = Array.isArray(app.traffic_profiles) ? app.traffic_profiles : [];
       refs.forEach((ref) => {
         const profileId = typeof ref === "string" ? ref : (ref && (ref.id || ref.traffic_profile_id)) || "";
@@ -355,12 +745,15 @@ function dashBuildGraph(sources) {
   });
 
   const apps = [...appMap.values()];
+  apps.forEach((node) => {
+    node.health = dashAppHealth(node, profileLinks);
+  });
 
   const backendMap = new Map();
   const edges = [];
   const edgeKeys = new Set();
 
-  function addEdge(from, to, listenId) {
+  function addEdge(from, to, listenId, fault) {
     const key = `${from}|${to}|${listenId}`;
     if (edgeKeys.has(key)) {
       return;
@@ -371,7 +764,37 @@ function dashBuildGraph(sources) {
       from,
       to,
       listenId,
+      fault: fault || null,
     });
+  }
+
+  function dashEdgeFault(app, link, bound) {
+    const lines = app.health && app.health.lines;
+    if (!lines || !lines.length) {
+      return null;
+    }
+    const catalog = link.backendById.get(bound.id);
+    const target = catalog ? dashHealthTarget(catalog.address, catalog.port) : "";
+    const hits = lines.filter((line) => {
+      if (line.healthy !== false) {
+        return false;
+      }
+      if (line.backendId) {
+        if (String(line.backendId) !== String(bound.id)) {
+          return false;
+        }
+      } else if (line.target && target && line.target !== target) {
+        return false;
+      }
+      if (line.profileId && String(line.profileId) !== String(link.profileId)) {
+        return false;
+      }
+      if (!line.profileId && line.profile && link.name && line.profile !== link.name) {
+        return false;
+      }
+      return true;
+    });
+    return hits.length ? hits : null;
   }
 
   apps.forEach((app) => {
@@ -404,13 +827,19 @@ function dashBuildGraph(sources) {
               kind: "backend",
               title,
               detail: detailParts.join(" · "),
-              tone: "ok",
+              roles: new Set(),
+              weights: [],
+              disabled: false,
             };
             backendMap.set(mergeKey, node);
           }
           const enabled = bound.enabled !== false && (!catalog || catalog.enabled !== false);
-          node.tone = dashWorst(node.tone, dashBackendTone(enabled, bound.status));
-          addEdge(app.id, node.id, listenId);
+          if (!enabled) {
+            node.disabled = true;
+          }
+          dashRememberRole(node, bound.status);
+          dashRememberWeight(node, link.balancing, bound.weight);
+          addEdge(app.id, node.id, listenId, dashEdgeFault(app, link, bound));
         });
       });
     });
@@ -529,6 +958,14 @@ function dashEnsurePageStyle() {
     "#ptaf-dash-submenu button.is-on {",
     "  background: var(--kbq-states-fade-active, rgba(255, 255, 255, 0.08));",
     "}",
+    "body[data-theme='light'] #ptaf-dash-submenu {",
+    "  background: var(--kbq-background-bg, #fff);",
+    "  color: var(--kbq-foreground-contrast, #1c2230);",
+    "}",
+    "body[data-theme='light'] #ptaf-dash-submenu button:hover,",
+    "body[data-theme='light'] #ptaf-dash-submenu button.is-on {",
+    "  background: var(--kbq-states-fade-active, rgba(0, 0, 0, 0.06));",
+    "}",
   ].join("\n");
   if (style.textContent !== css) {
     style.textContent = css;
@@ -556,6 +993,7 @@ function dashToggleSubmenu(anchor) {
   [
     ["chain", "Цепочка прослушивания"],
     ["overview", "Обзорный дашборд"],
+    ["health", "Состояние"],
     ["events", "События и RPS"],
     ["match", "Совпадения"],
   ].forEach(([id, label]) => {
@@ -1230,6 +1668,7 @@ function dashShell() {
     '    <nav class="ptaf-dash-nav">',
     '      <button type="button" class="ptaf-dash-screen is-on" data-screen="chain" aria-pressed="true">Цепочка прослушивания</button>',
     '      <button type="button" class="ptaf-dash-screen" data-screen="overview" aria-pressed="false">Обзорный дашборд</button>',
+    '      <button type="button" class="ptaf-dash-screen" data-screen="health" aria-pressed="false">Состояние</button>',
     '      <button type="button" class="ptaf-dash-screen" data-screen="events" aria-pressed="false">События и RPS</button>',
     '      <button type="button" class="ptaf-dash-screen" data-screen="match" aria-pressed="false">Совпадения</button>',
     "    </nav>",
@@ -1246,6 +1685,7 @@ function dashShell() {
     "  </div>",
     "</header>",
     '<div class="ptaf-dash-overview" hidden></div>',
+    '<div class="ptaf-dash-health" hidden></div>',
     '<div class="ptaf-dash-events" hidden></div>',
     '<div class="ptaf-dash-match" hidden></div>',
     '<div class="ptaf-dash-legend" hidden></div>',
@@ -1300,6 +1740,94 @@ function dashToneTitle(tone) {
   return "норма";
 }
 
+function dashAppModeTitle(mode) {
+  if (mode === "passive") {
+    return "PASSIVE";
+  }
+  if (mode === "detect") {
+    return "Detect";
+  }
+  return "Защита включена";
+}
+
+function dashAppShield(mode) {
+  const shield = document.createElement("span");
+  shield.className = "ptaf-dash-shield";
+  shield.dataset.mode = mode || "active";
+  shield.title = dashAppModeTitle(shield.dataset.mode);
+  shield.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.15 13.35 3.2v4.15c0 3.35-2.25 5.85-5.35 7.2-3.1-1.35-5.35-3.85-5.35-7.2V3.2L8 1.15Z"/></svg>';
+  return shield;
+}
+
+function dashBackendTags(node) {
+  const tags = [];
+  if (node.roles && node.roles.has("active")) {
+    tags.push({ kind: "active", text: "Active" });
+  }
+  if (node.roles && node.roles.has("backup")) {
+    tags.push({ kind: "backup", text: "Backup" });
+  }
+  if (node.disabled) {
+    tags.push({ kind: "off", text: "Выключен" });
+  }
+  if (node.weights && node.weights.length) {
+    tags.push({ kind: "weight", text: `вес ${node.weights.join(", ")}` });
+  }
+  return tags;
+}
+
+function dashBackendTagRow(node) {
+  const tags = dashBackendTags(node);
+  if (!tags.length) {
+    return null;
+  }
+  const row = document.createElement("div");
+  row.className = "ptaf-dash-tags";
+  tags.forEach((tag) => {
+    const item = document.createElement("span");
+    item.className = "ptaf-dash-tag";
+    item.dataset.kind = tag.kind;
+    item.textContent = tag.text;
+    row.append(item);
+  });
+  return row;
+}
+
+function dashFaultText(line) {
+  const status = line.statusText || (line.healthy ? "Healthy" : "Unhealthy");
+  return [line.profile, status, line.target].filter(Boolean).join(" ");
+}
+
+function dashHealthMark(ok) {
+  if (ok) {
+    return '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M6.4 11.6 3.1 8.3l1.2-1.2 2.1 2.1 5.2-5.2 1.2 1.2z"/></svg>';
+  }
+  return '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 1.2 14.2 13H1.8L8 1.2Zm-.8 4.2h1.6v3.4H7.2V5.4Zm0 4.4h1.6V11H7.2V9.8Z"/></svg>';
+}
+
+function dashAppHealthIcon(health) {
+  const icon = document.createElement("span");
+  icon.className = "ptaf-dash-check";
+  icon.dataset.state = health.ok ? "ok" : "bad";
+  icon.tabIndex = 0;
+  icon.innerHTML = dashHealthMark(health.ok);
+  const pop = document.createElement("span");
+  pop.className = "ptaf-dash-check-pop";
+  if (health.protocol) {
+    const protocol = document.createElement("div");
+    protocol.textContent = `Протокол проверки ${health.protocol}`;
+    pop.append(protocol);
+  }
+  health.lines.forEach((line) => {
+    const row = document.createElement("div");
+    row.textContent = dashFaultText(line);
+    row.dataset.state = line.healthy ? "ok" : "bad";
+    pop.append(row);
+  });
+  icon.append(pop);
+  return icon;
+}
+
 function dashCard(node) {
   const card = document.createElement("article");
   card.className = "ptaf-dash-card";
@@ -1309,13 +1837,21 @@ function dashCard(node) {
   if (node.color) {
     card.style.setProperty("--dash-color", node.color);
   }
-  const dot = document.createElement("span");
-  dot.className = "ptaf-dash-dot";
-  dot.dataset.tone = node.tone || "ok";
-  dot.title = dashToneTitle(node.tone);
   const title = document.createElement("h4");
   title.textContent = node.title;
-  card.append(dot, title);
+  card.append(title);
+  if (node.kind === "app") {
+    if (node.health) {
+      card.append(dashAppHealthIcon(node.health));
+    }
+    card.append(dashAppShield(node.mode));
+  } else if (node.kind !== "backend") {
+    const dot = document.createElement("span");
+    dot.className = "ptaf-dash-dot";
+    dot.dataset.tone = node.tone || "ok";
+    dot.title = dashToneTitle(node.tone);
+    card.append(dot);
+  }
   if (node.kind === "listen") {
     if (node.protocols.length || (node.title === "Внешний балансировщик" && node.port)) {
       const protocol = document.createElement("p");
@@ -1342,11 +1878,17 @@ function dashCard(node) {
     locations.textContent = `Location: ${node.locations.length ? node.locations.join(", ") : "—"}`;
     card.append(hosts, locations);
     dashEventBadges(card, node);
-  } else if (node.detail) {
-    const detail = document.createElement("p");
-    detail.className = "ptaf-dash-meta";
-    detail.textContent = node.detail;
-    card.append(detail);
+  } else {
+    const tags = dashBackendTagRow(node);
+    if (tags) {
+      card.append(tags);
+    }
+    if (node.detail) {
+      const detail = document.createElement("p");
+      detail.className = "ptaf-dash-meta";
+      detail.textContent = node.detail;
+      card.append(detail);
+    }
   }
   return card;
 }
@@ -1458,10 +2000,150 @@ function dashLayout(theme) {
   }
 }
 
+function dashLinkMark(cluster) {
+  const mark = document.createElement("span");
+  mark.className = "ptaf-dash-link-mark";
+  mark.dataset.edges = cluster.edges.map((edge) => edge.id).join(" ");
+  mark.style.left = `${cluster.x}px`;
+  mark.style.top = `${cluster.y}px`;
+  mark.innerHTML = dashHealthMark(false);
+  const pop = document.createElement("span");
+  pop.className = "ptaf-dash-check-pop";
+  const protocol = cluster.faults.map((line) => line.protocol).find(Boolean) || "";
+  if (protocol) {
+    const title = document.createElement("div");
+    title.textContent = `Протокол проверки ${protocol}`;
+    pop.append(title);
+  }
+  const seen = new Set();
+  cluster.faults.forEach((line) => {
+    const text = dashFaultText(line);
+    if (!text || seen.has(text)) {
+      return;
+    }
+    seen.add(text);
+    const row = document.createElement("div");
+    row.dataset.state = "bad";
+    row.textContent = text;
+    pop.append(row);
+  });
+  mark.append(pop);
+  return mark;
+}
+
+function dashPlaceLinkMarks(board, placed) {
+  board.querySelectorAll(".ptaf-dash-link-mark").forEach((mark) => mark.remove());
+  const clusters = [];
+  placed.forEach((item) => {
+    const cluster = clusters.find((group) => Math.hypot(group.x - item.x, group.y - item.y) < 16);
+    if (!cluster) {
+      clusters.push({
+        x: item.x,
+        y: item.y,
+        edges: item.edges.slice(),
+        faults: item.faults.slice(),
+      });
+      return;
+    }
+    const count = cluster.edges.length;
+    cluster.x = (cluster.x * count + item.x) / (count + 1);
+    cluster.y = (cluster.y * count + item.y) / (count + 1);
+    item.edges.forEach((edge) => cluster.edges.push(edge));
+    item.faults.forEach((line) => cluster.faults.push(line));
+  });
+  clusters.forEach((cluster) => board.append(dashLinkMark(cluster)));
+}
+
+function dashCardAnchors(board, boardRect, edges) {
+  const cards = new Map();
+  function rectOf(id) {
+    if (cards.has(id)) {
+      return cards.get(id);
+    }
+    const card = board.querySelector(`.ptaf-dash-card[data-id="${CSS.escape(id)}"]`);
+    if (!card) {
+      cards.set(id, null);
+      return null;
+    }
+    const rect = card.getBoundingClientRect();
+    const box = {
+      left: rect.left - boardRect.left,
+      right: rect.right - boardRect.left,
+      top: rect.top - boardRect.top,
+      height: rect.height,
+      mid: rect.top - boardRect.top + rect.height / 2,
+    };
+    cards.set(id, box);
+    return box;
+  }
+  function spread(ownerKey, otherKey) {
+    const ports = new Map();
+    const groups = new Map();
+    edges.forEach((edge) => {
+      const id = edge[ownerKey];
+      if (!groups.has(id)) {
+        groups.set(id, []);
+      }
+      groups.get(id).push(edge);
+    });
+    groups.forEach((list, id) => {
+      const box = rectOf(id);
+      if (!box) {
+        return;
+      }
+      const ordered = list.slice().sort((left, right) => {
+        const leftBox = rectOf(left[otherKey]);
+        const rightBox = rectOf(right[otherKey]);
+        return (leftBox ? leftBox.mid : 0) - (rightBox ? rightBox.mid : 0);
+      });
+      const count = ordered.length;
+      const pad = Math.min(16, box.height * 0.18);
+      const usable = Math.max(box.height - pad * 2, 1);
+      ordered.forEach((edge, index) => {
+        const along = count === 1 ? 0.5 : index / (count - 1);
+        ports.set(edge.id, box.top + pad + usable * along);
+      });
+    });
+    return ports;
+  }
+  return {
+    rectOf,
+    exitY: spread("from", "to"),
+    entryY: spread("to", "from"),
+  };
+}
+
+function dashCurve(x1, y1, x2, y2, t) {
+  const dx = Math.max(42, x2 - x1);
+  const bow = (y2 - y1) * 0.42;
+  const c1x = x1 + dx * 0.7;
+  const c1y = y1 + bow * 0.08;
+  const c2x = x2 - dx * 0.22;
+  const c2y = y2 - bow;
+  const u = 1 - t;
+  return {
+    d: `M ${x1} ${y1} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${x2} ${y2}`,
+    x: u * u * u * x1 + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * x2,
+    y: u * u * u * y1 + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * y2,
+  };
+}
+
+function dashFaultT(edge) {
+  const key = `${edge.from}>${edge.to}`;
+  let hash = 0;
+  for (let index = 0; index < key.length; index += 1) {
+    hash = (hash * 33 + key.charCodeAt(index)) >>> 0;
+  }
+  return 0.3 + (hash % 5) * 0.1;
+}
+
 function dashDrawLinks(theme) {
   const board = theme.querySelector(".ptaf-dash-board");
   const svg = theme.querySelector(".ptaf-dash-links");
   if (!board || !svg || board.hidden) {
+    if (board) {
+      board.querySelectorAll(".ptaf-dash-link-mark").forEach((mark) => mark.remove());
+    }
     return;
   }
   const boardRect = board.getBoundingClientRect();
@@ -1480,34 +2162,48 @@ function dashDrawLinks(theme) {
     }
     groups.get(key).push(edge);
   });
-  const shifts = new Map();
-  groups.forEach((group) => {
-    const mid = (group.length - 1) / 2;
-    group.forEach((edge, index) => shifts.set(edge.id, (index - mid) * 8));
-  });
+  const anchors = dashCardAnchors(board, boardRect, viewEdges);
   const svgNs = "http://www.w3.org/2000/svg";
-  viewEdges.forEach((edge) => {
-    const from = board.querySelector(`.ptaf-dash-card[data-id="${CSS.escape(edge.from)}"]`);
-    const to = board.querySelector(`.ptaf-dash-card[data-id="${CSS.escape(edge.to)}"]`);
-    if (!from || !to) {
-      return;
+  const faultMarks = [];
+  groups.forEach((group) => {
+    const anchor = Math.floor((group.length - 1) / 2);
+    let bundle = null;
+    group.forEach((edge, index) => {
+      const from = anchors.rectOf(edge.from);
+      const to = anchors.rectOf(edge.to);
+      if (!from || !to) {
+        return;
+      }
+      const shift = (index - (group.length - 1) / 2) * 7;
+      const x1 = from.right;
+      const y1 = (anchors.exitY.get(edge.id) || from.mid) + shift;
+      const x2 = to.left;
+      const y2 = (anchors.entryY.get(edge.id) || to.mid) + shift;
+      const curve = dashCurve(x1, y1, x2, y2, dashFaultT(edge));
+      const path = document.createElementNS(svgNs, "path");
+      path.setAttribute("d", curve.d);
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", edge.color);
+      path.dataset.edge = edge.id;
+      path.classList.add("ptaf-dash-link");
+      svg.append(path);
+      if (edge.fault && edge.fault.length) {
+        if (!bundle) {
+          bundle = { edges: [], faults: [], x: curve.x, y: curve.y };
+        }
+        bundle.edges.push(edge);
+        edge.fault.forEach((line) => bundle.faults.push(line));
+        if (index === anchor) {
+          bundle.x = curve.x;
+          bundle.y = curve.y;
+        }
+      }
+    });
+    if (bundle) {
+      faultMarks.push(bundle);
     }
-    const fromRect = from.getBoundingClientRect();
-    const toRect = to.getBoundingClientRect();
-    const shift = shifts.get(edge.id) || 0;
-    const x1 = fromRect.right - boardRect.left;
-    const y1 = fromRect.top + fromRect.height / 2 - boardRect.top + shift;
-    const x2 = toRect.left - boardRect.left;
-    const y2 = toRect.top + toRect.height / 2 - boardRect.top + shift;
-    const dx = Math.max(36, (x2 - x1) / 2);
-    const path = document.createElementNS(svgNs, "path");
-    path.setAttribute("d", `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
-    path.setAttribute("fill", "none");
-    path.setAttribute("stroke", edge.color);
-    path.dataset.edge = edge.id;
-    path.classList.add("ptaf-dash-link");
-    svg.append(path);
   });
+  dashPlaceLinkMarks(board, faultMarks);
 }
 
 function dashHighlight(theme, id) {
@@ -1533,6 +2229,12 @@ function dashHighlight(theme, id) {
     link.classList.toggle("is-on", on);
     link.classList.toggle("is-dim", !on);
   });
+  board.querySelectorAll(".ptaf-dash-link-mark").forEach((mark) => {
+    const ids = (mark.dataset.edges || "").split(" ");
+    const on = ids.some((id) => path.edgeIds.has(id));
+    mark.classList.toggle("is-on", on);
+    mark.classList.toggle("is-dim", !on);
+  });
 }
 
 function dashSetStatus(theme, message, kind) {
@@ -1553,6 +2255,94 @@ function dashErrorText(error) {
   return (error && error.message) || "Не удалось прочитать схему.";
 }
 
+async function dashOptionalApi(path) {
+  try {
+    return await api(path);
+  } catch (error) {
+    return null;
+  }
+}
+
+function dashConfigPath(prefix, path) {
+  if (!prefix) {
+    return `/config/${path}`;
+  }
+  return `${prefix}${encodeURIComponent(`config/${path}`)}`;
+}
+
+function dashFlattenHealth(body) {
+  if (!body || typeof body !== "object") {
+    return [];
+  }
+  const protocol = body.protocol || body.check_protocol || "";
+  const profiles = body.profiles || body.traffic_profiles;
+  if (Array.isArray(profiles) && profiles.length) {
+    const rows = [];
+    profiles.forEach((profile) => {
+      if (!profile || typeof profile !== "object") {
+        return;
+      }
+      const name = profile.name || profile.traffic_profile_name || "";
+      const id = profile.id || profile.traffic_profile_id || "";
+      const profileProtocol = profile.protocol || protocol;
+      const backends = profile.backends || profile.targets || [];
+      if (Array.isArray(backends) && backends.length) {
+        backends.forEach((item) => {
+          if (!item || typeof item !== "object") {
+            return;
+          }
+          rows.push({
+            traffic_profile_id: id,
+            traffic_profile_name: name,
+            protocol: item.protocol || profileProtocol,
+            status: item.status || item.health || item.health_status || profile.status,
+            address: item.address || item.host,
+            port: item.port,
+            backend_id: item.id || item.backend_id || "",
+          });
+        });
+        return;
+      }
+      if (profile.status || profile.health || profile.health_status) {
+        rows.push({
+          traffic_profile_id: id,
+          traffic_profile_name: name,
+          protocol: profileProtocol,
+          status: profile.status || profile.health || profile.health_status,
+          address: profile.address,
+          port: profile.port,
+          backend_id: profile.backend_id || "",
+        });
+      }
+    });
+    return rows;
+  }
+  const protocolOnRows = protocol;
+  const rows = [];
+  dashHealthRows(body).forEach((row) => {
+    if (!row || typeof row !== "object") {
+      return;
+    }
+    if (Array.isArray(row.backends) || Array.isArray(row.targets)) {
+      dashFlattenHealth({
+        protocol: row.protocol || protocolOnRows,
+        profiles: [row],
+      }).forEach((item) => rows.push(item));
+      return;
+    }
+    rows.push(Object.assign({ protocol: row.protocol || protocolOnRows }, row));
+  });
+  return rows;
+}
+
+async function dashLoadHealth(prefix) {
+  const body = await dashOptionalApi(dashConfigPath(prefix, "applications/backends_health"));
+  return {
+    rows: [],
+    applications: dashApplicationHealthRecords(body),
+  };
+}
+
 async function dashLoad(theme) {
   const token = dashToken + 1;
   dashToken = token;
@@ -1561,11 +2351,12 @@ async function dashLoad(theme) {
   reload.disabled = true;
   dashSetStatus(theme, "Читаем схему…");
   try {
-    const [applications, profiles, backends, vips] = await Promise.all([
+    const [applications, profiles, backends, vips, health] = await Promise.all([
       api("/config/applications"),
       api("/config/traffic_profiles"),
       api("/config/backends"),
       api("/config/vips"),
+      dashLoadHealth(""),
     ]);
     if (token !== dashToken || !dashOpen) {
       return;
@@ -1577,6 +2368,7 @@ async function dashLoad(theme) {
       profiles,
       backends,
       vips,
+      health,
     }];
     let installations = [];
     try {
@@ -1593,11 +2385,12 @@ async function dashLoad(theme) {
       }
       const prefix = `/installation/${inst.id}/proxy/`;
       try {
-        const [linkedApps, linkedProfiles, linkedBackends, linkedVips] = await Promise.all([
+        const [linkedApps, linkedProfiles, linkedBackends, linkedVips, linkedHealth] = await Promise.all([
           api(`${prefix}config%2Fapplications`),
           api(`${prefix}config%2Ftraffic_profiles`),
           api(`${prefix}config%2Fbackends`),
           api(`${prefix}config%2Fvips`),
+          dashLoadHealth(prefix),
         ]);
         return {
           id: inst.id,
@@ -1606,6 +2399,7 @@ async function dashLoad(theme) {
           profiles: linkedProfiles,
           backends: linkedBackends,
           vips: linkedVips,
+          health: linkedHealth,
         };
       } catch (error) {
         return null;
@@ -1736,6 +2530,10 @@ function dashBind(theme) {
       dashMatchReload(theme);
       return;
     }
+    if (dashScreen === "health") {
+      dashHealthReload(theme);
+      return;
+    }
     dashLoad(theme);
   });
   theme.querySelectorAll(".ptaf-dash-screen").forEach((button) => {
@@ -1812,6 +2610,7 @@ function dashApplyScreen(theme) {
     overview: "События и трафик выбранной установки за выбранный период",
     events: "RPS за 14 дней и события безопасности в выбранном окне",
     match: "Щелчок по приложению показывает больше правил, щелчок по правилу — больше Matched names",
+    health: "Готовность веб-приложений: поды, трафик и коды ответа",
   };
   subtitle.textContent = captions[dashScreen] || captions.chain;
   theme.querySelectorAll(".ptaf-dash-screen").forEach((button) => {
@@ -1827,6 +2626,10 @@ function dashApplyScreen(theme) {
   const match = theme.querySelector(".ptaf-dash-match");
   if (match) {
     match.hidden = dashScreen !== "match";
+  }
+  const health = theme.querySelector(".ptaf-dash-health");
+  if (health) {
+    health.hidden = dashScreen !== "health";
   }
   if (!chain) {
     theme.querySelector(".ptaf-dash-status").hidden = true;
@@ -1897,6 +2700,7 @@ function dashOpenScreen(screen) {
   if (screen === "overview") {
     dashTry("dashEventsPause");
     dashTry("dashMatchPause");
+    dashTry("dashHealthPause");
     dashToken += 1;
     const reload = theme.querySelector(".ptaf-dash-reload");
     if (reload) {
@@ -1908,6 +2712,7 @@ function dashOpenScreen(screen) {
   if (screen === "events") {
     dashTry("dashOverviewPause");
     dashTry("dashMatchPause");
+    dashTry("dashHealthPause");
     dashToken += 1;
     const reload = theme.querySelector(".ptaf-dash-reload");
     if (reload) {
@@ -1916,9 +2721,22 @@ function dashOpenScreen(screen) {
     dashEventsOpen(theme);
     return;
   }
+  if (screen === "health") {
+    dashTry("dashOverviewPause");
+    dashTry("dashEventsPause");
+    dashTry("dashMatchPause");
+    dashToken += 1;
+    const reload = theme.querySelector(".ptaf-dash-reload");
+    if (reload) {
+      reload.disabled = false;
+    }
+    dashHealthOpen(theme);
+    return;
+  }
   if (screen === "match") {
     dashTry("dashOverviewPause");
     dashTry("dashEventsPause");
+    dashTry("dashHealthPause");
     dashToken += 1;
     const reload = theme.querySelector(".ptaf-dash-reload");
     if (reload) {
@@ -1930,6 +2748,7 @@ function dashOpenScreen(screen) {
   dashTry("dashOverviewPause");
   dashTry("dashEventsPause");
   dashTry("dashMatchPause");
+  dashTry("dashHealthPause");
   dashLoad(theme);
 }
 
@@ -1963,6 +2782,7 @@ function dashCloseView(restore) {
   dashTry("dashOverviewPause");
   dashTry("dashEventsPause");
   dashTry("dashMatchPause");
+  dashTry("dashHealthPause");
   if (restore && dashSavedLabel) {
     document.querySelectorAll("ptaf-panel-menu").forEach((menu) => {
       if (menu.querySelector(".item.selected")) {
@@ -2074,6 +2894,7 @@ function dashStop() {
   dashTry("dashOverviewPause");
   dashTry("dashEventsPause");
   dashTry("dashMatchPause");
+  dashTry("dashHealthPause");
   if (dashFrame) {
     cancelAnimationFrame(dashFrame);
     dashFrame = 0;

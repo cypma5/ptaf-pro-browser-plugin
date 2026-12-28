@@ -1224,7 +1224,9 @@ function compareButtonSlot() {
   if (alert && alert.parentElement) {
     return { parent: alert.parentElement, before: alert.nextSibling };
   }
-  const card = document.querySelector("ptaf-card > .content");
+  const card = typeof ptafCardBody === "function"
+    ? ptafCardBody()
+    : (document.querySelector("ptaf-card > .content") || document.querySelector("ptaf-card > .contents"));
   if (card) {
     return { parent: card, before: card.firstChild };
   }
