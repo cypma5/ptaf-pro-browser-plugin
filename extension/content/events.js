@@ -7,6 +7,20 @@ const DECODE_ID = "ptaf-decode-pop";
 const DECODE_STYLE_ID = "ptaf-decode-style";
 const DECODE_BODY_ID = "ptaf-decode-body";
 const DECODE_BODY_LABEL = "Дополнительное декодирование тела запроса";
+const EVENT_BLACKLIST_ID = "ptaf-event-blacklist";
+const EVENT_BLACKLIST_DIALOG_ID = "ptaf-event-blacklist-dialog";
+const EVENT_BLACKLIST_LABEL = "Добавить IP адрес в блеклист";
+const EVENT_IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+const EVENT_IPV6 = /^(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,7}:|(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,5}(?::[0-9a-f]{1,4}){1,2}|(?:[0-9a-f]{1,4}:){1,4}(?::[0-9a-f]{1,4}){1,3}|(?:[0-9a-f]{1,4}:){1,3}(?::[0-9a-f]{1,4}){1,4}|(?:[0-9a-f]{1,4}:){1,2}(?::[0-9a-f]{1,4}){1,5}|[0-9a-f]{1,4}:(?::[0-9a-f]{1,4}){1,6}|:(?::[0-9a-f]{1,4}){1,7}|::)$/i;
+const EVENT_BLACKLIST_TTLS = [
+  { id: "15", minutes: 15, label: "15 минут" },
+  { id: "60", minutes: 60, label: "1 час" },
+  { id: "360", minutes: 360, label: "6 часов" },
+  { id: "1440", minutes: 1440, label: "1 сутки" },
+  { id: "10080", minutes: 10080, label: "7 суток" },
+  { id: "0", minutes: 0, label: "Бессрочно" },
+  { id: "custom", minutes: null, label: "Своё значение" },
+];
 const EVENT_FORMAT = "ptaf-security-event";
 const EVENT_FORMAT_VERSION = 1;
 const EVENT_UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -76,6 +90,9 @@ let decodeWatching = false;
 let decodePointerInSource = false;
 let decodeInteracting = false;
 let decodeBodyClick = false;
+let eventBlacklistEnabled = false;
+let eventBlacklistBusy = false;
+let eventBlacklistToken = 0;
 
 function eventContextAlive() {
   try {
@@ -106,7 +123,8 @@ function stopEvents() {
   if (typeof stopFilterBar === "function") {
     stopFilterBar();
   }
-  for (const id of [EVENT_DOWNLOAD_ID, EVENT_IMPORT_ID, EVENT_VIEW_ID, DECODE_BODY_ID]) {
+  closeEventBlacklist();
+  for (const id of [EVENT_DOWNLOAD_ID, EVENT_IMPORT_ID, EVENT_VIEW_ID, DECODE_BODY_ID, EVENT_BLACKLIST_ID]) {
     const node = document.getElementById(id);
     if (node) {
       node.remove();
@@ -212,6 +230,10 @@ function eventCardSlot() {
   const group = modal.querySelector(".toolbar .button-group");
   if (group) {
     return { slot: group, before: group.firstChild, header: false };
+  }
+  const toolbar = modal.querySelector(".toolbar");
+  if (toolbar) {
+    return { slot: toolbar, before: toolbar.firstChild, header: false };
   }
   const header = modal.querySelector("ptaf-form-card-header");
   if (!header) {
@@ -1003,14 +1025,77 @@ function renderPrettyXml(node, value) {
   node.replaceChildren(fragment);
 }
 
-function renderPrettyJsonLine(line) {
+const JSON_INDENT = 4;
+
+function updateJsonBracketStack(stack, line) {
+  let inString = false;
+  let escape = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const ch = line[index];
+    if (inString) {
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escape = true;
+        continue;
+      }
+      if (ch === "\"") {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === "\"") {
+      inString = true;
+      continue;
+    }
+    if (ch === "{" || ch === "[") {
+      stack.push(ch === "{" ? "object" : "array");
+      continue;
+    }
+    if ((ch === "}" || ch === "]") && stack.length) {
+      stack.pop();
+    }
+  }
+}
+
+function renderPrettyJsonLine(line, meta) {
   const row = document.createElement("span");
   row.className = "ptaf-json-line";
+  const kinds = (meta && meta.kinds) || [];
+  const arrayDepth = kinds.filter((kind) => kind === "array").length;
+  if (arrayDepth) {
+    row.classList.add("is-in-array");
+    row.dataset.arrayDepth = String(arrayDepth);
+  }
   let rest = String(line || "");
   const indent = rest.match(/^\s+/);
-  if (indent) {
-    xmlAppendText(row, indent[0]);
-    rest = rest.slice(indent[0].length);
+  const lead = indent ? indent[0] : "";
+  if (lead) {
+    const unit = (meta && meta.indentUnit) || JSON_INDENT;
+    const depth = Math.floor(lead.length / unit);
+    const gutter = document.createElement("span");
+    gutter.className = "ptaf-json-indent";
+    gutter.setAttribute("aria-hidden", "true");
+    for (let level = 0; level < depth; level += 1) {
+      const col = document.createElement("span");
+      col.className = "ptaf-json-indent-col";
+      col.dataset.depth = String(level + 1);
+      if (kinds[level] === "array") {
+        col.dataset.kind = "array";
+      } else if (kinds[level] === "object") {
+        col.dataset.kind = "object";
+      }
+      xmlAppendText(col, " ".repeat(unit));
+      gutter.append(col);
+    }
+    const rem = lead.length - depth * unit;
+    if (rem > 0) {
+      xmlAppendText(gutter, " ".repeat(rem));
+    }
+    row.append(gutter);
+    rest = rest.slice(lead.length);
   }
   while (rest) {
     if (rest.startsWith("\"")) {
@@ -1035,6 +1120,17 @@ function renderPrettyJsonLine(line) {
       rest = rest.slice(number[0].length);
       continue;
     }
+    const punct = rest[0];
+    if (punct === "[" || punct === "]") {
+      xmlAppendSpan(row, "ptaf-json-bracket is-array", punct);
+      rest = rest.slice(1);
+      continue;
+    }
+    if (punct === "{" || punct === "}") {
+      xmlAppendSpan(row, "ptaf-json-bracket is-object", punct);
+      rest = rest.slice(1);
+      continue;
+    }
     xmlAppendText(row, rest[0]);
     rest = rest.slice(1);
   }
@@ -1044,8 +1140,15 @@ function renderPrettyJsonLine(line) {
 function renderPrettyJson(node, value) {
   const lines = String(value || "").split("\n");
   const fragment = document.createDocumentFragment();
+  const stack = [];
   lines.forEach((line, index) => {
-    fragment.append(renderPrettyJsonLine(line));
+    const lead = String(line || "").match(/^\s*/)[0];
+    const depth = Math.floor(lead.length / JSON_INDENT);
+    fragment.append(renderPrettyJsonLine(line, {
+      indentUnit: JSON_INDENT,
+      kinds: stack.slice(0, depth),
+    }));
+    updateJsonBracketStack(stack, line);
     if (index !== lines.length - 1) {
       fragment.append(document.createTextNode("\n"));
     }
@@ -1338,18 +1441,14 @@ function renderJsonGraphNode(model) {
   card.dataset.tone = String(model.tone);
   card.dataset.kind = model.kind;
   card.dataset.search = `${model.title} ${model.path} ${model.fields.map((field) => `${field.key} ${field.text} ${field.linkText || ""}`).join(" ")}`.toLowerCase();
+  if (model.path) {
+    card.title = model.path;
+  }
 
   const title = document.createElement("div");
   title.className = "ptaf-jsonviz-title";
   xmlAppendText(title, model.title);
   card.append(title);
-
-  if (model.path) {
-    const path = document.createElement("div");
-    path.className = "ptaf-jsonviz-path";
-    xmlAppendText(path, model.path);
-    card.append(path);
-  }
 
   if (model.summary && model.kind === "array") {
     const summary = document.createElement("div");
@@ -1375,21 +1474,19 @@ function renderJsonGraphNode(model) {
     if (field.childId) {
       const link = document.createElement("span");
       link.className = "ptaf-jsonviz-field-value";
-      xmlAppendText(link, field.linkText || field.text || "→");
-      row.append(link);
+      const label = field.linkText || field.text || "→";
+      xmlAppendText(link, label);
       if (field.text && field.text !== field.linkText) {
-        const preview = document.createElement("span");
-        preview.className = "ptaf-jsonviz-field-preview";
-        xmlAppendText(preview, field.text);
-        row.append(preview);
+        link.title = field.text;
       }
+      row.append(link);
     } else {
       const value = document.createElement("span");
       value.className = "ptaf-jsonviz-field-value";
       if (field.text) {
         value.title = field.text;
       }
-      xmlAppendText(value, jsonSoftWrapText(field.text));
+      xmlAppendText(value, jsonSoftWrapText(jsonShortText(field.text, 96)));
       row.append(value);
     }
     body.append(row);
@@ -1408,25 +1505,34 @@ function drawJsonGraphLinks(canvas, svg, links) {
   while (svg.firstChild) {
     svg.removeChild(svg.firstChild);
   }
-  const canvasRect = canvas.getBoundingClientRect();
   const width = Math.max(canvas.scrollWidth, canvas.clientWidth, 1);
   const height = Math.max(canvas.scrollHeight, canvas.clientHeight, 1);
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("width", String(width));
   svg.setAttribute("height", String(height));
+  svg.style.width = `${width}px`;
+  svg.style.height = `${height}px`;
+  const canvasRect = canvas.getBoundingClientRect();
+  const scrollLeft = canvas.scrollLeft;
+  const scrollTop = canvas.scrollTop;
   links.forEach((link) => {
-    const from = canvas.querySelector(`[data-port="${jsonGraphPortId(link.from, link.key)}"]`);
-    const to = canvas.querySelector(`[data-node-id="${link.to}"]`);
+    const port = jsonGraphPortId(link.from, link.key).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const toId = String(link.to).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const from = canvas.querySelector(`[data-port="${port}"]`);
+    const to = canvas.querySelector(`[data-node-id="${toId}"]`);
     if (!from || !to) {
       return;
     }
     const fromRect = from.getBoundingClientRect();
     const toRect = to.getBoundingClientRect();
-    const x1 = fromRect.right - canvasRect.left + canvas.scrollLeft;
-    const y1 = fromRect.top + fromRect.height / 2 - canvasRect.top + canvas.scrollTop;
-    const x2 = toRect.left - canvasRect.left + canvas.scrollLeft;
-    const y2 = toRect.top + toRect.height / 2 - canvasRect.top + canvas.scrollTop;
-    const mid = (x1 + x2) / 2;
+    if (!fromRect.width && !fromRect.height) {
+      return;
+    }
+    const x1 = fromRect.right - canvasRect.left + scrollLeft;
+    const y1 = fromRect.top + fromRect.height / 2 - canvasRect.top + scrollTop;
+    const x2 = toRect.left - canvasRect.left + scrollLeft;
+    const y2 = toRect.top + toRect.height / 2 - canvasRect.top + scrollTop;
+    const mid = x1 + Math.max(16, (x2 - x1) / 2);
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`);
     path.setAttribute("class", "ptaf-jsonviz-edge");
@@ -1535,6 +1641,11 @@ function renderJsonVisual(node, value) {
     window.requestAnimationFrame(redraw);
   });
   canvas.addEventListener("scroll", redraw);
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(() => redraw());
+    observer.observe(canvas);
+    observer.observe(columns);
+  }
 }
 
 function renderDecodeOutput(node, value, kind) {
@@ -1919,7 +2030,8 @@ function rawRequestHost() {
     }
   }
   const modal = document.querySelector("ptaf-events .waf-modal-active, .waf-modal-active");
-  const prism = (modal && modal.querySelector("ptaf-prism")) || document.querySelector("ptaf-events ptaf-prism, ptaf-prism");
+  const prism = (modal && modal.querySelector("ptaf-prism"))
+    || (typeof ptafRawRequestHost === "function" ? ptafRawRequestHost() : document.querySelector("ptaf-events ptaf-prism, ptaf-prism"));
   if (!prism) {
     return null;
   }
@@ -2274,7 +2386,7 @@ function prettyJsonText(value) {
   } catch (error) {
     throw new Error("Выделенный текст не является JSON.");
   }
-  return JSON.stringify(data, null, 2);
+  return JSON.stringify(data, null, JSON_INDENT);
 }
 
 function htmlEntityMap() {
@@ -3631,6 +3743,522 @@ function stopDecode() {
   });
 }
 
+function isEventIp(value) {
+  const text = String(value || "").trim();
+  return EVENT_IPV4.test(text) || EVENT_IPV6.test(text);
+}
+
+function eventBlacklistRoot() {
+  const modal = eventModal();
+  if (modal && modal.querySelector("ptaf-info-field")) {
+    return modal;
+  }
+  const events = document.querySelector("ptaf-events");
+  if (!events) {
+    return null;
+  }
+  const card = events.querySelector(".card-area");
+  if (card && card.querySelector("ptaf-info-field")) {
+    return card;
+  }
+  return events.querySelector("ptaf-info-field") ? events : null;
+}
+
+function eventFieldLabel(field) {
+  const clone = field.cloneNode(true);
+  clone.querySelectorAll(".value, #" + EVENT_BLACKLIST_ID).forEach((node) => node.remove());
+  return String(clone.textContent || "").replace(/\s+/g, " ").trim();
+}
+
+function eventSectionTitle(field) {
+  const item = field.closest("kbq-accordion-item");
+  if (!item) {
+    return "";
+  }
+  const header = item.querySelector(":scope > kbq-accordion-item-header, :scope > [kbq-accordion-item-header], :scope > kbq-accordion-header, :scope > .kbq-expansion-panel-header, :scope > button");
+  if (header) {
+    return String(header.textContent || "").replace(/\s+/g, " ").trim();
+  }
+  const labelled = item.getAttribute("aria-label") || "";
+  if (labelled.trim()) {
+    return labelled.trim();
+  }
+  const first = item.firstElementChild;
+  if (first && !first.matches("kbq-accordion-content") && String(first.textContent || "").trim().length < 80) {
+    return String(first.textContent || "").replace(/\s+/g, " ").trim();
+  }
+  return "";
+}
+
+function eventServerContext(label, section) {
+  if (/клиент|client/i.test(section) && !/сервер|server/i.test(section)) {
+    return false;
+  }
+  if (/прослуш|listen/i.test(label)) {
+    return true;
+  }
+  return /сервер|server|узел|node/i.test(section);
+}
+
+function eventClientIpLabel(label) {
+  if (/прослуш|listen/i.test(label)) {
+    return false;
+  }
+  return /ip[-\s]?адрес|ip address|client(?:\s|_|-)?ip|адрес клиента/i.test(label);
+}
+
+function eventClientSection(section) {
+  return /клиент|client/i.test(section) && !/сервер|server/i.test(section);
+}
+
+function clientIpField() {
+  const root = eventBlacklistRoot();
+  if (!root) {
+    return null;
+  }
+  let best = null;
+  let bestScore = 0;
+  for (const field of root.querySelectorAll("ptaf-info-field")) {
+    const value = field.querySelector(".value.filterable") || field.querySelector(".value");
+    const ip = value ? String(value.textContent || "").trim() : "";
+    if (!isEventIp(ip)) {
+      continue;
+    }
+    const label = eventFieldLabel(field);
+    const section = eventSectionTitle(field);
+    if (eventServerContext(label, section)) {
+      continue;
+    }
+    let score = 0;
+    if (eventClientIpLabel(label)) {
+      score += 4;
+    }
+    if (eventClientSection(section)) {
+      score += 3;
+    }
+    if (/ip/i.test(label)) {
+      score += 2;
+    }
+    if (score > bestScore) {
+      best = field;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function blacklistMinuteWord(minutes) {
+  const mod10 = minutes % 10;
+  const mod100 = minutes % 100;
+  if (mod10 === 1 && mod100 !== 11) {
+    return "минуту";
+  }
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return "минуты";
+  }
+  return "минут";
+}
+
+function blacklistSpan(minutes) {
+  if (minutes === 0) {
+    return "бессрочно";
+  }
+  const preset = {
+    15: "15 минут",
+    60: "1 час",
+    360: "6 часов",
+    1440: "1 сутки",
+    10080: "7 суток",
+  }[minutes];
+  if (preset) {
+    return `на ${preset}`;
+  }
+  return `на ${minutes} ${blacklistMinuteWord(minutes)}`;
+}
+
+function blacklistMinutes(select, custom) {
+  if (!select) {
+    return null;
+  }
+  if (select.value === "custom") {
+    const raw = String(custom && custom.value || "").trim();
+    if (!/^\d+$/.test(raw)) {
+      return null;
+    }
+    const minutes = Number(raw);
+    if (!Number.isSafeInteger(minutes) || minutes < 0) {
+      return null;
+    }
+    return minutes;
+  }
+  const preset = EVENT_BLACKLIST_TTLS.find((item) => item.id === select.value);
+  return preset ? preset.minutes : null;
+}
+
+function closeEventBlacklist() {
+  eventBlacklistToken += 1;
+  eventBlacklistBusy = false;
+  window.removeEventListener("keydown", onEventBlacklistKey, true);
+  const host = document.getElementById(EVENT_BLACKLIST_DIALOG_ID);
+  if (host) {
+    host.remove();
+  }
+}
+
+function onEventBlacklistKey(event) {
+  if (event.key !== "Escape" || eventBlacklistBusy || !document.getElementById(EVENT_BLACKLIST_DIALOG_ID)) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  closeEventBlacklist();
+}
+
+function blacklistStatus(root, message, tone) {
+  const status = root && root.querySelector("[data-role='status']");
+  if (!status) {
+    return;
+  }
+  status.hidden = !message;
+  status.dataset.tone = tone || "error";
+  status.textContent = message || "";
+}
+
+function blacklistControls(root, busy) {
+  root.querySelectorAll("select, input, button").forEach((node) => {
+    node.disabled = busy;
+  });
+}
+
+function syncBlacklistCustom(root) {
+  const select = root.querySelector("[data-role='ttl']");
+  const custom = root.querySelector("[data-role='custom-field']");
+  if (custom) {
+    custom.hidden = !select || select.value !== "custom";
+  }
+}
+
+function fillBlacklistLists(root, lists) {
+  const select = root.querySelector("[data-role='list']");
+  const previous = select.value;
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Выберите список";
+  select.append(placeholder);
+  const sorted = lists.slice().sort((left, right) => String(left.name).localeCompare(String(right.name), "ru"));
+  for (const list of sorted) {
+    const option = document.createElement("option");
+    option.value = list.id;
+    option.textContent = list.name;
+    select.append(option);
+  }
+  if (sorted.length === 1) {
+    select.value = sorted[0].id;
+  } else if (previous && [...select.options].some((option) => option.value === previous)) {
+    select.value = previous;
+  } else {
+    select.value = "";
+  }
+  const submit = root.querySelector("[data-role='submit']");
+  if (submit) {
+    submit.disabled = !select.value;
+  }
+  select.onchange = () => {
+    const button = root.querySelector("[data-role='submit']");
+    if (button && !eventBlacklistBusy) {
+      button.disabled = !select.value;
+    }
+  };
+  if (!sorted.length) {
+    blacklistStatus(root, "Нет динамических списков.", "info");
+  }
+}
+
+async function loadBlacklistLists(root, token) {
+  blacklistStatus(root, "Списки читаются…", "info");
+  const submit = root.querySelector("[data-role='submit']");
+  if (submit) {
+    submit.disabled = true;
+  }
+  let lists = [];
+  try {
+    if (typeof api !== "function" || typeof itemsOf !== "function") {
+      throw new Error("Не удалось прочитать списки.");
+    }
+    const body = await api("/config/global_lists");
+    if (token !== eventBlacklistToken) {
+      return;
+    }
+    lists = itemsOf(body).filter((item) => item && item.type === "DYNAMIC" && !item.is_marked_to_delete && item.id && item.name);
+  } catch (error) {
+    if (token !== eventBlacklistToken) {
+      return;
+    }
+    const message = (error && error.message) || "Не удалось прочитать списки.";
+    blacklistStatus(root, message, "error");
+    eventToast(message);
+    const select = root.querySelector("[data-role='list']");
+    if (submit && select && select.value) {
+      submit.disabled = false;
+    }
+    return;
+  }
+  blacklistStatus(root, "", "info");
+  fillBlacklistLists(root, lists);
+}
+
+function ensureEventBlacklistDialog() {
+  const existing = document.getElementById(EVENT_BLACKLIST_DIALOG_ID);
+  if (existing && existing.shadowRoot) {
+    return existing;
+  }
+  if (existing) {
+    existing.remove();
+  }
+  const host = document.createElement("div");
+  host.id = EVENT_BLACKLIST_DIALOG_ID;
+  host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;";
+  const theme = typeof attachUi === "function" ? attachUi(host) : null;
+  if (!theme) {
+    host.remove();
+    return null;
+  }
+  theme.style.height = "100%";
+  const backdrop = document.createElement("div");
+  backdrop.className = "ptaf-bulk-backdrop";
+  const dialog = document.createElement("div");
+  dialog.className = "ptaf-bulk-dialog";
+  dialog.style.width = "min(440px, 100%)";
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-label", EVENT_BLACKLIST_LABEL);
+  const title = document.createElement("h2");
+  title.textContent = EVENT_BLACKLIST_LABEL;
+  const ipField = document.createElement("div");
+  ipField.className = "ptaf-bulk-field";
+  const ipLabel = document.createElement("label");
+  ipLabel.textContent = "IP-адрес";
+  const ipValue = document.createElement("div");
+  ipValue.className = "ptaf-bulk-entity";
+  ipValue.dataset.role = "ip";
+  ipValue.style.margin = "0";
+  ipField.append(ipLabel, ipValue);
+  const listField = document.createElement("div");
+  listField.className = "ptaf-bulk-field";
+  const listLabel = document.createElement("label");
+  listLabel.textContent = "Динамический список";
+  listLabel.htmlFor = "ptaf-event-blacklist-list";
+  const listSelect = document.createElement("select");
+  listSelect.id = "ptaf-event-blacklist-list";
+  listSelect.className = "ptaf-transfer-select";
+  listSelect.dataset.role = "list";
+  listField.append(listLabel, listSelect);
+  const ttlField = document.createElement("div");
+  ttlField.className = "ptaf-bulk-field";
+  const ttlLabel = document.createElement("label");
+  ttlLabel.textContent = "Время блокировки";
+  ttlLabel.htmlFor = "ptaf-event-blacklist-ttl";
+  const ttlSelect = document.createElement("select");
+  ttlSelect.id = "ptaf-event-blacklist-ttl";
+  ttlSelect.className = "ptaf-transfer-select";
+  ttlSelect.dataset.role = "ttl";
+  for (const item of EVENT_BLACKLIST_TTLS) {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.label;
+    ttlSelect.append(option);
+  }
+  ttlSelect.value = "1440";
+  ttlField.append(ttlLabel, ttlSelect);
+  const customField = document.createElement("div");
+  customField.className = "ptaf-bulk-field";
+  customField.dataset.role = "custom-field";
+  customField.hidden = true;
+  const customLabel = document.createElement("label");
+  customLabel.textContent = "Минуты";
+  customLabel.htmlFor = "ptaf-event-blacklist-minutes";
+  const custom = document.createElement("input");
+  custom.id = "ptaf-event-blacklist-minutes";
+  custom.className = "ptaf-transfer-select";
+  custom.dataset.role = "custom";
+  custom.type = "number";
+  custom.min = "0";
+  custom.step = "1";
+  custom.inputMode = "numeric";
+  customField.append(customLabel, custom);
+  const status = document.createElement("p");
+  status.className = "ptaf-bulk-status";
+  status.dataset.role = "status";
+  status.hidden = true;
+  const actions = document.createElement("div");
+  actions.className = "ptaf-bulk-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "ptaf-bulk-cancel";
+  cancel.dataset.role = "cancel";
+  cancel.textContent = "Отмена";
+  const submit = document.createElement("button");
+  submit.type = "button";
+  submit.className = "ptaf-bulk-submit";
+  submit.dataset.role = "submit";
+  submit.textContent = "Добавить";
+  actions.append(cancel, submit);
+  dialog.append(title, ipField, listField, ttlField, customField, status, actions);
+  backdrop.append(dialog);
+  theme.append(backdrop);
+  ttlSelect.addEventListener("change", () => syncBlacklistCustom(dialog));
+  cancel.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!eventBlacklistBusy) {
+      closeEventBlacklist();
+    }
+  });
+  submit.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    submitEventBlacklist(dialog);
+  });
+  backdrop.addEventListener("mousedown", (event) => {
+    event.stopPropagation();
+    if (event.target === backdrop && !eventBlacklistBusy) {
+      closeEventBlacklist();
+    }
+  });
+  for (const type of ["pointerdown", "pointerup", "click", "auxclick"]) {
+    dialog.addEventListener(type, (event) => event.stopPropagation());
+  }
+  return host;
+}
+
+function openEventBlacklist(ip) {
+  if (!isEventIp(ip) || eventStopped || !eventBlacklistEnabled) {
+    return;
+  }
+  const host = ensureEventBlacklistDialog();
+  if (!host || !host.shadowRoot) {
+    eventToast("Не удалось открыть блокировку IP.");
+    return;
+  }
+  const dialog = host.shadowRoot.querySelector(".ptaf-bulk-dialog");
+  const ipValue = dialog.querySelector("[data-role='ip']");
+  const ttl = dialog.querySelector("[data-role='ttl']");
+  const custom = dialog.querySelector("[data-role='custom']");
+  ipValue.textContent = ip;
+  ttl.value = "1440";
+  custom.value = "";
+  syncBlacklistCustom(dialog);
+  blacklistStatus(dialog, "", "info");
+  if (!host.isConnected) {
+    document.body.append(host);
+  }
+  window.removeEventListener("keydown", onEventBlacklistKey, true);
+  window.addEventListener("keydown", onEventBlacklistKey, true);
+  eventBlacklistToken += 1;
+  const token = eventBlacklistToken;
+  loadBlacklistLists(dialog, token);
+}
+
+async function submitEventBlacklist(dialog) {
+  if (eventBlacklistBusy || !dialog) {
+    return;
+  }
+  const ip = String(dialog.querySelector("[data-role='ip']").textContent || "").trim();
+  const list = dialog.querySelector("[data-role='list']");
+  const ttl = dialog.querySelector("[data-role='ttl']");
+  const custom = dialog.querySelector("[data-role='custom']");
+  const minutes = blacklistMinutes(ttl, custom);
+  if (!isEventIp(ip)) {
+    blacklistStatus(dialog, "В поле нет IP-адреса.", "error");
+    return;
+  }
+  if (!list || !list.value) {
+    blacklistStatus(dialog, "Выберите динамический список.", "error");
+    return;
+  }
+  if (minutes == null) {
+    blacklistStatus(dialog, "Укажите время блокировки в минутах.", "error");
+    return;
+  }
+  const name = list.selectedOptions && list.selectedOptions[0] ? list.selectedOptions[0].textContent : list.value;
+  eventBlacklistBusy = true;
+  blacklistControls(dialog, true);
+  blacklistStatus(dialog, "", "info");
+  try {
+    await api("/config/global_lists/add_items", {
+      method: "POST",
+      body: {
+        global_lists: [list.value],
+        items: [ip],
+        ttl: minutes,
+      },
+    });
+    closeEventBlacklist();
+    eventToast(`${ip} добавлен в «${name}» ${blacklistSpan(minutes)}.`);
+  } catch (error) {
+    eventBlacklistBusy = false;
+    if (!dialog.isConnected) {
+      return;
+    }
+    blacklistControls(dialog, false);
+    const submit = dialog.querySelector("[data-role='submit']");
+    if (submit) {
+      submit.disabled = !list.options.length;
+    }
+    const message = (error && error.message) || "Не удалось добавить адрес.";
+    blacklistStatus(dialog, message, "error");
+    eventToast(message);
+  }
+}
+
+function placeEventBlacklist() {
+  const existing = document.getElementById(EVENT_BLACKLIST_ID);
+  if (!eventBlacklistEnabled || eventStopped) {
+    if (existing) {
+      existing.remove();
+    }
+    if (!eventBlacklistEnabled && document.getElementById(EVENT_BLACKLIST_DIALOG_ID)) {
+      closeEventBlacklist();
+    }
+    return;
+  }
+  const field = clientIpField();
+  const value = field && (field.querySelector(".value.filterable") || field.querySelector(".value"));
+  const ip = value ? String(value.textContent || "").trim() : "";
+  if (!value || !isEventIp(ip)) {
+    if (existing) {
+      existing.remove();
+    }
+    return;
+  }
+  if (existing && existing.ptafEventBound && existing.previousElementSibling === value && existing.dataset.ip === ip) {
+    return;
+  }
+  if (existing) {
+    existing.remove();
+  }
+  const button = document.createElement("button");
+  button.id = EVENT_BLACKLIST_ID;
+  button.type = "button";
+  button.ptafEventBound = true;
+  button.dataset.ip = ip;
+  button.textContent = EVENT_BLACKLIST_LABEL;
+  button.title = "Добавить этот адрес в динамический список на выбранный срок";
+  button.style.cssText = "box-sizing:border-box;display:inline-flex;align-items:center;max-width:100%;height:auto;min-height:24px;margin:4px 0 0 8px;padding:2px 8px;border:1px solid rgba(180,186,204,.45);border-radius:8px;background:transparent;color:inherit;font:12px/15px Inter,Segoe UI,sans-serif;white-space:normal;text-align:left;cursor:pointer;";
+  const stop = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  button.addEventListener("pointerdown", stop);
+  button.addEventListener("mousedown", stop);
+  button.addEventListener("click", (event) => {
+    stop(event);
+    openEventBlacklist(button.dataset.ip || ip);
+  });
+  value.insertAdjacentElement("afterend", button);
+}
+
 function scheduleEvents() {
   if (eventStopped || eventFrame) {
     return;
@@ -3644,6 +4272,7 @@ function scheduleEvents() {
     placeEventDownload();
     placeEventImport();
     placeDecodeBodyButton();
+    placeEventBlacklist();
   });
 }
 
@@ -3651,7 +4280,7 @@ function watchEvents() {
   eventObserver = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
       const target = mutation.target.nodeType === 1 ? mutation.target : mutation.target.parentElement;
-      if (target && (target.id === DECODE_ID || target.id === DECODE_STYLE_ID || target.id === DECODE_BODY_ID || target.id === EVENT_DOWNLOAD_ID || target.id === EVENT_IMPORT_ID || target.id === EVENT_VIEW_ID || (target.closest && target.closest(`#${EVENT_VIEW_ID}, #${DECODE_ID}`)))) {
+      if (target && (target.id === DECODE_ID || target.id === DECODE_STYLE_ID || target.id === DECODE_BODY_ID || target.id === EVENT_DOWNLOAD_ID || target.id === EVENT_IMPORT_ID || target.id === EVENT_VIEW_ID || target.id === EVENT_BLACKLIST_ID || target.id === EVENT_BLACKLIST_DIALOG_ID || (target.closest && target.closest(`#${EVENT_VIEW_ID}, #${DECODE_ID}, #${EVENT_BLACKLIST_DIALOG_ID}`)))) {
         continue;
       }
       scheduleEvents();
@@ -3706,4 +4335,11 @@ if (typeof pluginSetting === "function") {
   });
   pluginSetting("selectionDecode", false, applyDecodeSetting);
   pluginSetting("decodeJsonVisual", false, applyDecodeJsonVisual);
+  pluginSetting("eventBlacklist", true, (enabled) => {
+    eventBlacklistEnabled = enabled;
+    if (!enabled) {
+      closeEventBlacklist();
+    }
+    scheduleEvents();
+  });
 }

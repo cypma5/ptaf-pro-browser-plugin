@@ -30,6 +30,7 @@ let policySyncOpen = false;
 let policySyncLoading = false;
 let policySyncError = "";
 let policySyncSendingIds = new Set();
+let policySyncRequestIds = new Set();
 let policySyncPollTimer = 0;
 let policySyncPollLeft = 0;
 let policySyncRefreshTimer = 0;
@@ -38,6 +39,8 @@ let policySyncUnavailable = false;
 let policySyncUnified = null;
 let policySyncUnifiedTask = null;
 let policySyncUnifiedGen = 0;
+let policySyncValidation = null;
+let policySyncValidationTask = null;
 
 function policySyncUnifiedEnabled() {
   if (policySyncUnified !== null) {
@@ -147,6 +150,153 @@ function policySyncPending(item) {
   return Boolean(item && item.config_status === "NOT_SYNCED" && item.last_sync_status !== "IN_PROGRESS");
 }
 
+function policySyncStatusError(item) {
+  return Boolean(item && (item.config_status === "ERROR" || item.last_sync_status === "FAILED"));
+}
+
+function policySyncHasError(item) {
+  if (!item) {
+    return false;
+  }
+  if (policySyncStatusError(item)) {
+    return true;
+  }
+  const pods = policySyncPodsFor(item.id);
+  return Boolean(pods && pods.summary === "FAILED");
+}
+
+function policySyncLive(item) {
+  if (!item) {
+    return false;
+  }
+  const pods = policySyncPodsFor(item.id);
+  if (pods && pods.summary === "FAILED") {
+    return false;
+  }
+  if (item.last_sync_status === "IN_PROGRESS") {
+    return true;
+  }
+  return Boolean(pods && pods.summary === "UPDATING");
+}
+
+function policySyncInProgressError(error) {
+  const message = error && error.message ? error.message : "";
+  return message.split(",").some((code) => code.trim() === "sync_in_progress");
+}
+
+function policySyncLoadValidation() {
+  if (policySyncValidation) {
+    return Promise.resolve(policySyncValidation);
+  }
+  if (!policySyncValidationTask) {
+    policySyncValidationTask = fetch(pluginUrl("/assets/l10n/ru-RU/common.json"), { credentials: "include" })
+      .then((response) => response.ok ? response.json() : null)
+      .then((body) => {
+        policySyncValidation = body && body.validation_errors && typeof body.validation_errors === "object"
+          ? body.validation_errors
+          : {};
+        return policySyncValidation;
+      })
+      .catch(() => {
+        policySyncValidation = {};
+        return policySyncValidation;
+      });
+  }
+  return policySyncValidationTask;
+}
+
+function policySyncParamText(value) {
+  if (value == null || value === "") {
+    return "";
+  }
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(policySyncParamText).filter(Boolean).join(", ");
+  }
+  if (typeof value === "object") {
+    if (value.name) {
+      return String(value.name);
+    }
+    return Object.values(value).map(policySyncParamText).filter(Boolean).join(", ");
+  }
+  return "";
+}
+
+function policySyncApplyTemplate(template, params) {
+  return String(template).replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, key) => {
+    if (!params || !Object.prototype.hasOwnProperty.call(params, key)) {
+      return "";
+    }
+    return policySyncParamText(params[key]);
+  });
+}
+
+function policySyncValidationText(keyword) {
+  const dictionary = policySyncValidation || {};
+  const direct = dictionary[keyword];
+  if (typeof direct === "string") {
+    return direct;
+  }
+  return "";
+}
+
+function policySyncCollectIssues(node, found) {
+  if (!node || typeof node !== "object") {
+    return;
+  }
+  if (Array.isArray(node)) {
+    node.forEach((item) => policySyncCollectIssues(item, found));
+    return;
+  }
+  if (typeof node.keyword === "string" && node.keyword) {
+    found.push({ keyword: node.keyword, params: node.params && typeof node.params === "object" ? node.params : {} });
+  }
+  Object.entries(node).forEach(([key, value]) => {
+    if (key === "keyword" || key === "params") {
+      return;
+    }
+    policySyncCollectIssues(value, found);
+  });
+}
+
+function policySyncIssueText(issue) {
+  const template = policySyncValidationText(issue.keyword);
+  if (template) {
+    return policySyncApplyTemplate(template, issue.params).replace(/\s+/g, " ").trim();
+  }
+  const extra = Object.entries(issue.params).map(([key, value]) => {
+    const text = policySyncParamText(value);
+    return text ? `${key}: ${text}` : "";
+  }).filter(Boolean).join("; ");
+  return extra ? `${issue.keyword} (${extra})` : issue.keyword;
+}
+
+function policySyncErrorText(item) {
+  const details = item && item.error_details;
+  if (!details || typeof details !== "object") {
+    return "";
+  }
+  const issues = [];
+  policySyncCollectIssues(details, issues);
+  const lines = [];
+  const seen = new Set();
+  issues.forEach((issue) => {
+    const text = policySyncIssueText(issue);
+    if (!text || seen.has(text)) {
+      return;
+    }
+    seen.add(text);
+    lines.push(text);
+  });
+  if (lines.length) {
+    return lines.join("\n");
+  }
+  const reason = details.reason || (details.details && details.details.reason) || "";
+  return reason ? String(reason) : "";
+}
+
 function policySyncParsePods(body) {
   if (!body || typeof body !== "object") {
     return null;
@@ -196,10 +346,10 @@ function policySyncAlert(items) {
 
 function policySyncCloudTone(items) {
   const list = items || [];
-  if (list.some((item) => item.config_status === "ERROR" || item.last_sync_status === "FAILED")) {
+  if (list.some((item) => policySyncStatusError(item) && !policySyncLive(item))) {
     return "error";
   }
-  if (list.some((item) => item.config_status === "NOT_SYNCED" || item.last_sync_status === "IN_PROGRESS")) {
+  if (list.some((item) => policySyncLive(item) || item.config_status === "NOT_SYNCED")) {
     return "warn";
   }
   if (list.length && list.every((item) => item.config_status === "SYNCED")) {
@@ -316,10 +466,10 @@ function policySyncStatusLabel(item) {
   if (!item) {
     return { text: "", tone: "muted" };
   }
-  if (item.last_sync_status === "IN_PROGRESS" || policySyncSendingIds.has(item.id)) {
+  if (policySyncRequestIds.has(item.id) || policySyncLive(item) || policySyncSendingIds.has(item.id)) {
     return { text: "Синхронизация…", tone: "progress" };
   }
-  if (item.config_status === "ERROR" || item.last_sync_status === "FAILED") {
+  if (policySyncStatusError(item)) {
     return { text: "Ошибка синхронизации", tone: "error" };
   }
   if (item.config_status === "NOT_SYNCED") {
@@ -335,11 +485,11 @@ function policySyncDot(item) {
   if (!item) {
     return "muted";
   }
+  if (policySyncLive(item)) {
+    return "progress";
+  }
   if (item.config_status === "ERROR" || item.last_sync_status === "FAILED") {
     return "error";
-  }
-  if (item.last_sync_status === "IN_PROGRESS") {
-    return "progress";
   }
   if (item.config_status === "NOT_SYNCED") {
     return "warn";
@@ -578,6 +728,9 @@ function renderPolicySyncCard(item) {
   const when = policySyncFormatAt(item.last_sync_at);
   const pods = policySyncPodsFor(item.id);
   const sending = policySyncSendingIds.has(item.id);
+  const requesting = policySyncRequestIds.has(item.id);
+  const live = policySyncLive(item);
+  const failed = policySyncHasError(item) && !live;
   const card = document.createElement("div");
   card.className = "ptaf-ps-card";
   card.dataset.tone = status.tone;
@@ -616,15 +769,22 @@ function renderPolicySyncCard(item) {
     meta.textContent = when;
     text.append(meta);
   }
+  const errorText = failed || policySyncStatusError(item) ? policySyncErrorText(item) : "";
+  if (errorText && !live) {
+    const detail = document.createElement("div");
+    detail.className = "ptaf-ps-card-error";
+    detail.textContent = errorText;
+    text.append(detail);
+  }
   main.append(text);
   top.append(main);
 
-  if (policySyncPending(item) || sending) {
+  if (!live && (policySyncPending(item) || failed || sending || requesting)) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "ptaf-ps-send";
     button.innerHTML = `${policySyncSvg("send")}<span>Отправить</span>`;
-    button.disabled = sending || item.last_sync_status === "IN_PROGRESS";
+    button.disabled = requesting || sending;
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -671,7 +831,12 @@ function renderPolicySyncPop(theme) {
   const allSynced = policySyncAllSynced(policySyncItems);
   const podsBusy = policySyncAlert(policySyncItems) && allSynced;
 
-  if (!allSynced && policySyncItems.some((item) => item.config_status === "ERROR")) {
+  const syncing = policySyncItems.some((item) => policySyncLive(item));
+  const settledError = policySyncItems.some((item) => policySyncStatusError(item) && !policySyncLive(item));
+  if (syncing && !settledError) {
+    title.textContent = "Идет синхронизация политики";
+    sub.textContent = "Дождитесь окончания применения конфигурации";
+  } else if (settledError) {
     title.textContent = "Ошибка синхронизации политики";
     sub.textContent = "Проверьте статус управляемых инсталляций и повторите отправку";
   } else if (!allSynced) {
@@ -696,9 +861,10 @@ function renderPolicySyncPop(theme) {
     body.append(renderPolicySyncCard(item));
   });
 
-  if (policySyncError) {
+  const errorText = policySyncError.trim() === "sync_in_progress" ? "" : policySyncError;
+  if (errorText) {
     error.hidden = false;
-    error.textContent = policySyncError;
+    error.textContent = errorText;
   } else {
     error.hidden = true;
     error.textContent = "";
@@ -871,6 +1037,7 @@ async function refreshPolicySync(force) {
     const [pods, schedule] = await Promise.all([
       policySyncLoadPods(items),
       policySyncLoadSchedule(),
+      policySyncLoadValidation(),
     ]);
     if (token !== policySyncFetchToken || policySyncStopped) {
       return;
@@ -931,7 +1098,7 @@ function schedulePolicySyncPoll() {
     await refreshPolicySync(true);
     [...policySyncSendingIds].forEach((id) => {
       const target = policySyncItems.find((item) => item.id === id);
-      if (policySyncItemDone(target)) {
+      if (!policySyncLive(target) && (policySyncHasError(target) || policySyncItemDone(target))) {
         policySyncSendingIds.delete(id);
       }
     });
@@ -946,9 +1113,17 @@ function schedulePolicySyncPoll() {
 }
 
 async function sendPolicySync(installationId) {
-  if (!installationId || policySyncSendingIds.has(installationId)) {
+  if (!installationId || policySyncRequestIds.has(installationId)) {
     return;
   }
+  const current = policySyncItems.find((item) => item.id === installationId);
+  if (current && policySyncLive(current)) {
+    return;
+  }
+  if (policySyncSendingIds.has(installationId) && !(current && policySyncStatusError(current))) {
+    return;
+  }
+  policySyncRequestIds.add(installationId);
   policySyncSendingIds.add(installationId);
   policySyncError = "";
   paintPolicySync();
@@ -961,8 +1136,18 @@ async function sendPolicySync(installationId) {
     schedulePolicySyncPoll();
     await refreshPolicySync(true);
   } catch (error) {
-    policySyncSendingIds.delete(installationId);
-    policySyncError = error && error.message ? error.message : "Не удалось отправить конфигурацию";
+    if (policySyncInProgressError(error)) {
+      policySyncError = "";
+      policySyncPollLeft = Math.max(policySyncPollLeft, POLICY_SYNC_POLL_MAX);
+      schedulePolicySyncPoll();
+      await refreshPolicySync(true);
+    } else {
+      policySyncSendingIds.delete(installationId);
+      policySyncError = error && error.message ? error.message : "Не удалось отправить конфигурацию";
+      paintPolicySync();
+    }
+  } finally {
+    policySyncRequestIds.delete(installationId);
     paintPolicySync();
   }
 }

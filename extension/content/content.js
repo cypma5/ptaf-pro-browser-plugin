@@ -275,7 +275,7 @@ function stopExtension() {
   if (typeof stopRegexHelp === "function") {
     stopRegexHelp();
   }
-  for (const id of [BUTTON_ID, DIALOG_ID, TOAST_ID, "ptaf-compare-open", "ptaf-compare-dialog", "ptaf-exclusions-open", "ptaf-exclusions-panel", "ptaf-transfer-bar", "ptaf-transfer-download", "ptaf-transfer-dialog", "ptaf-event-view", "ptaf-decode-pop", "ptaf-decode-body", "ptaf-decode-style", "ptaf-dash-view", "ptaf-dash-submenu", "ptaf-rule-select-bar", "ptaf-rule-select-dialog", "ptaf-filter-bar", "ptaf-policy-sync", "ptaf-rule-builder"]) {
+  for (const id of [BUTTON_ID, DIALOG_ID, TOAST_ID, "ptaf-compare-open", "ptaf-compare-dialog", "ptaf-exclusions-open", "ptaf-exclusions-panel", "ptaf-transfer-bar", "ptaf-transfer-download", "ptaf-transfer-dialog", "ptaf-event-view", "ptaf-decode-pop", "ptaf-decode-body", "ptaf-decode-style", "ptaf-dash-view", "ptaf-dash-submenu", "ptaf-rule-select-bar", "ptaf-rule-select-dialog", "ptaf-filter-bar", "ptaf-policy-sync", "ptaf-rule-builder", "ptaf-event-blacklist", "ptaf-event-blacklist-dialog"]) {
     const node = document.getElementById(id);
     if (node) {
       node.remove();
@@ -393,6 +393,136 @@ function ruleCollections(target) {
 
 function isPtafUi() {
   return Boolean(document.querySelector("ptaf-top-panel"));
+}
+
+let ptafUiVersion = null;
+let ptafUiVersionAsked = false;
+
+function ptafParseVersion(value) {
+  const match = String(value || "").match(/(\d+)\.(\d+)(?:\.(\d+))?/);
+  if (!match) {
+    return null;
+  }
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3] || 0),
+  };
+}
+
+function ptafVersionBelow45(parsed) {
+  if (!parsed) {
+    return false;
+  }
+  if (parsed.major !== 4) {
+    return parsed.major < 4;
+  }
+  return parsed.minor < 5;
+}
+
+function ptafRememberUiVersion(body) {
+  const data = body && typeof body === "object" ? (body.data && typeof body.data === "object" ? body.data : body) : null;
+  if (!data) {
+    return;
+  }
+  const parsed = ptafParseVersion(data.ptaf_deploy || data.infra || data.version || data.ptaf_version || data.ptaf);
+  if (parsed) {
+    ptafUiVersion = parsed;
+  }
+}
+
+function ptafLoadUiVersion() {
+  if (ptafUiVersionAsked || !isPtafUi()) {
+    return;
+  }
+  ptafUiVersionAsked = true;
+  api("/about/versions").then((body) => {
+    ptafRememberUiVersion(body);
+  }).catch(() => {
+    ptafUiVersionAsked = false;
+  });
+}
+
+function ptafUiGeneration() {
+  ptafLoadUiVersion();
+  if (ptafUiVersion) {
+    return ptafVersionBelow45(ptafUiVersion) ? "legacy" : "modern";
+  }
+  if (document.querySelector("ptaf-filter-input") || document.querySelector(".rules-actions")) {
+    return "modern";
+  }
+  if (
+    document.querySelector("ptaf-events-filter ptaf-monaco-editor") ||
+    document.querySelector(".top-panel .search-box") ||
+    document.querySelector("ptaf-add-rule-card") ||
+    (document.querySelector("ptaf-card > .contents") && !document.querySelector("ptaf-card > .content"))
+  ) {
+    return "legacy";
+  }
+  if (!document.querySelector("ptaf-filter-input") && !document.querySelector(".rules-actions")) {
+    return document.querySelector("ptaf-top-panel") ? "legacy" : "modern";
+  }
+  return "modern";
+}
+
+function ptafRuleListHost() {
+  const modern = document.querySelector(".top-panel .rules-actions");
+  if (modern) {
+    return modern;
+  }
+  const panels = [...document.querySelectorAll(".top-panel")];
+  return panels.find((panel) => panel.querySelector(".search-box")) || null;
+}
+
+function ptafUserRuleCardSelector() {
+  return "ptaf-user-rule-form-card, ptaf-user-rule-base-form, ptaf-add-rule-card";
+}
+
+function ptafCardBody() {
+  return document.querySelector("ptaf-card > .content") || document.querySelector("ptaf-card > .contents");
+}
+
+function ptafFilterInputHost() {
+  return document.querySelector("ptaf-filter-input")
+    || document.querySelector("ptaf-events-filter ptaf-monaco-editor")
+    || document.querySelector("ptaf-events-filter");
+}
+
+function ptafFilterMonacoNode() {
+  return document.querySelector("ptaf-filter-input .monaco-editor")
+    || document.querySelector("ptaf-events-filter .monaco-editor");
+}
+
+function ptafFilterViewLines() {
+  return document.querySelector("ptaf-filter-input .view-lines")
+    || document.querySelector("ptaf-events-filter .view-lines");
+}
+
+function ptafRawRequestHost() {
+  return document.querySelector("ptaf-events ptaf-prism, ptaf-prism");
+}
+
+function ptafRuleCardOpen(pathname) {
+  return /\/rules\/(?:rule|user_rule)\//i.test(String(pathname || ""));
+}
+
+function ptafEnsureSeatStyle() {
+  if (document.getElementById("ptaf-legacy-seat-style")) {
+    return;
+  }
+  const style = document.createElement("style");
+  style.id = "ptaf-legacy-seat-style";
+  style.textContent = [
+    ".top-panel > #ptaf-bulk-actions-button,",
+    ".top-panel > #ptaf-transfer-bar {",
+    "  align-self: center;",
+    "  margin: 0 8px;",
+    "}",
+    "ptaf-form-card-header .content > #ptaf-transfer-bar {",
+    "  align-self: center;",
+    "}",
+  ].join("\n");
+  (document.head || document.documentElement).append(style);
 }
 
 function getAccessToken() {
@@ -2183,30 +2313,49 @@ function syncButton() {
     return;
   }
   syncTheme();
+  ptafEnsureSeatStyle();
   const target = parseTarget(location.pathname);
-  const host = document.querySelector(".top-panel .rules-actions");
+  const onRuleCard = ptafRuleCardOpen(location.pathname);
+  const host = onRuleCard ? null : ptafRuleListHost();
   const existing = document.getElementById(BUTTON_ID);
 
   if (!target || !host) {
     if (existing) {
       existing.remove();
     }
-    if (!target) {
+    if (!target || onRuleCard) {
       closeDialog();
     }
     return;
   }
 
+  const place = (node) => {
+    if (host.classList.contains("rules-actions")) {
+      host.prepend(node);
+      return;
+    }
+    const search = host.querySelector(".search-box");
+    if (search && search.parentElement === host) {
+      if (search.nextSibling) {
+        host.insertBefore(node, search.nextSibling);
+      } else {
+        host.append(node);
+      }
+      return;
+    }
+    host.append(node);
+  };
+
   if (existing) {
     if (existing.parentElement !== host) {
-      host.prepend(existing);
+      place(existing);
     }
     return;
   }
 
   const button = createButton();
   if (button) {
-    host.prepend(button);
+    place(button);
   }
 }
 
@@ -2228,8 +2377,8 @@ function nodeRelevant(node) {
     return true;
   }
   return Boolean(
-    node.matches(".top-panel, .rules-actions") ||
-    node.querySelector(".top-panel .rules-actions, #" + BUTTON_ID)
+    node.matches(".top-panel, .rules-actions, .search-box") ||
+    node.querySelector(".top-panel .rules-actions, .top-panel .search-box, #" + BUTTON_ID)
   );
 }
 

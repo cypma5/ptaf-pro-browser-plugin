@@ -2,7 +2,37 @@ let ptafReObserver = null;
 let ptafReFrame = 0;
 
 function ptafReField(node) {
-  return Boolean(node && node.classList && (node.classList.contains("field-if-path") || node.classList.contains("field-if-value")));
+  if (!node || !node.classList) {
+    return false;
+  }
+  if (node.classList.contains("field-if-path") || node.classList.contains("field-if-value") || node.classList.contains("field-if-key")) {
+    return true;
+  }
+  if (!node.classList.contains("field-value") && !node.classList.contains("field-name")) {
+    return false;
+  }
+  const scope = node.closest(".field-preconditions, .field-condition, .field-skip, [class*='skip']");
+  if (!scope) {
+    return false;
+  }
+  if (node.classList.contains("field-name")) {
+    return false;
+  }
+  const text = (scope.innerText || scope.textContent || "");
+  return /regex|регуляр/i.test(text);
+}
+
+function ptafReInput(field) {
+  if (!field) {
+    return null;
+  }
+  return field.querySelector("input.kbq-input")
+    || field.querySelector("input.control:not(.hidden-accessible)")
+    || field.querySelector("textarea.control, textarea.kbq-input, textarea");
+}
+
+function ptafReFields() {
+  return [...document.querySelectorAll(".field-if-path, .field-if-value, .field-if-key, .field-value")].filter(ptafReField);
 }
 
 function ptafReThemeHosts() {
@@ -52,11 +82,11 @@ function ptafReScan() {
       host.remove();
     }
   });
-  document.querySelectorAll(".field-if-path, .field-if-value").forEach((field) => {
+  ptafReFields().forEach((field) => {
     if (field.querySelector(":scope > .ptaf-re-host")) {
       return;
     }
-    const input = field.querySelector("input.kbq-input");
+    const input = ptafReInput(field);
     if (!input) {
       return;
     }
@@ -67,8 +97,8 @@ function ptafReScan() {
 function ptafReAttach(field, input) {
   const host = document.createElement("div");
   host.className = "ptaf-re-host";
-  host.style.display = "block";
-  host.style.marginTop = "8px";
+  host.style.display = "none";
+  host.style.marginTop = "0";
   host.style.maxWidth = "100%";
   const theme = typeof attachUi === "function" ? attachUi(host) : null;
   if (!theme) {
@@ -77,11 +107,13 @@ function ptafReAttach(field, input) {
   theme.classList.add("ptaf-re-root");
   host.ptafReInput = input;
   field.append(host);
-  host.ptafReStop = ptafReBind(theme, input);
+  host.ptafReStop = ptafReBind(theme, input, { revealOnEdit: true });
 }
 
 function ptafReBind(parent, input, labels) {
   const copy = labels || {};
+  const revealOnEdit = Boolean(copy.revealOnEdit);
+  const host = parent.getRootNode && parent.getRootNode().host;
   const state = {
     input,
     pattern: null,
@@ -152,6 +184,41 @@ function ptafReBind(parent, input, labels) {
   state.prev = prev;
   state.next = next;
 
+  const setReveal = (open) => {
+    if (!revealOnEdit) {
+      return;
+    }
+    if (host) {
+      host.style.display = open ? "block" : "none";
+      host.style.marginTop = open ? "8px" : "0";
+    }
+    parent.hidden = !open;
+  };
+
+  const helperHoldsFocus = () => {
+    const root = parent.getRootNode && parent.getRootNode();
+    const active = document.activeElement;
+    if (active === input) {
+      return true;
+    }
+    if (host && (active === host || host.contains(active))) {
+      return true;
+    }
+    return Boolean(root && root.activeElement && parent.contains(root.activeElement));
+  };
+
+  let edited = false;
+  let pointerInHelper = false;
+  const hideIfIdle = () => {
+    window.setTimeout(() => {
+      if (!revealOnEdit || pointerInHelper || helperHoldsFocus()) {
+        return;
+      }
+      edited = false;
+      setReveal(false);
+    }, 0);
+  };
+
   const read = () => {
     const value = input.value || "";
     if (value === state.pattern) {
@@ -167,15 +234,49 @@ function ptafReBind(parent, input, labels) {
   };
 
   const onPattern = () => read();
-  input.addEventListener("input", onPattern);
+  const onEdit = () => {
+    if (revealOnEdit) {
+      edited = true;
+      setReveal(true);
+    }
+    read();
+  };
+  input.addEventListener("input", onEdit);
   input.addEventListener("change", onPattern);
+  input.addEventListener("focus", () => {
+    if (revealOnEdit && edited) {
+      setReveal(true);
+    }
+  });
+  input.addEventListener("blur", hideIfIdle);
+  parent.addEventListener("focusin", () => {
+    if (revealOnEdit && edited) {
+      setReveal(true);
+    }
+  });
+  parent.addEventListener("focusout", hideIfIdle);
+  if (host) {
+    host.addEventListener("pointerdown", () => {
+      pointerInHelper = true;
+      if (revealOnEdit && edited) {
+        setReveal(true);
+      }
+    });
+    host.addEventListener("pointerup", () => {
+      window.setTimeout(() => {
+        pointerInHelper = false;
+      }, 0);
+    });
+  }
   const watch = new MutationObserver(read);
   watch.observe(input, { attributes: true, attributeFilter: ["class", "value"] });
   const stop = () => {
     watch.disconnect();
-    input.removeEventListener("input", onPattern);
+    input.removeEventListener("input", onEdit);
     input.removeEventListener("change", onPattern);
+    input.removeEventListener("blur", hideIfIdle);
   };
+  setReveal(false);
 
   sample.addEventListener("input", () => {
     state.sample = sample.value;
